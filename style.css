@@ -723,6 +723,21 @@ a{ cursor:pointer; }
 .papel-admin .so-tec{ display:none !important; }
 .papel-tec .so-admin{ display:none !important; }
 .papel-admin .so-toggle{ display:none !important; }
+/* Cartões do super menu do DEV: só aparecem no perfil do papel "dev" */
+.papel-dev .so-dev{ display:block; }
+.papel-dev .menu-dev{ display:block; }
+.papel-dev .menu-card.so-dev{ display:flex; }
+/* Licença vencida: o app para (só o DEV e o Portão do DEV entram).
+   O cabeçalho, o menu de baixo e os avisos de atualização ficam escondidos;
+   a tela de bloqueio (#licBloqueio) cobre o resto. */
+body.lic-bloqueada main,
+body.lic-bloqueada #topo,
+body.lic-bloqueada #nav,
+body.lic-bloqueada #upd,
+body.lic-bloqueada #avisoVersao{ display:none !important; }
+/* Login aberto por cima da tela de bloqueio (botão "Entrar na minha conta" e Portão do DEV) */
+body.lic-bloqueada #login.on{ display:block !important; z-index:10000 !important; padding-top:24px; }
+.lic-ico.dev{ background:#ECEFF1; color:#37474F; }
 /* técnico no modo "designar a outro técnico": mostra os campos do líder e esconde os do relatório */
 .papel-tec.modo-desig #formOS .so-admin{ display:block !important; }
 .papel-tec.modo-desig #formOS .so-tec{ display:none !important; }
@@ -790,6 +805,7 @@ a{ cursor:pointer; }
 }
 
 .login.on{ display:block; }
+.login.por-cima{ display:block; z-index:10000; }
 
 .login-wrap{ max-width:420px; margin:0 auto; }
 
@@ -1275,6 +1291,62 @@ a{ cursor:pointer; }
     border:none;
     border-radius:10px;
     font-weight:bold;
+}
+
+/* Janela "Atualização do aplicativo" (o app pode mostrar sozinho ou pelo Perfil) */
+.upd{
+    position:fixed;
+    inset:0;
+    background:rgba(15,26,38,.55);
+    z-index:4000;
+    display:none;
+    align-items:center;
+    justify-content:center;
+    padding:22px;
+}
+.upd.on{ display:flex; }
+
+.upd-card{
+    width:100%;
+    max-width:400px;
+    background:#fff;
+    border-radius:20px;
+    padding:22px 18px 16px;
+    text-align:center;
+    box-shadow:0 18px 40px rgba(0,0,0,.3);
+}
+
+.upd-ico{
+    width:62px;
+    height:62px;
+    border-radius:18px;
+    margin:0 auto 12px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:27px;
+    color:#fff;
+    background:linear-gradient(135deg,#1565C0,#0D47A1);
+    box-shadow:0 6px 16px rgba(21,101,192,.35);
+}
+
+.upd-card h2{ font-size:18px; margin:0 0 8px; color:#1a2530; }
+
+.upd-txt{ font-size:14px; line-height:1.45; color:#3f4a55; margin:0 0 6px; }
+
+.upd-dica{ font-size:12.5px; line-height:1.4; color:#7b8794; margin:0 0 14px; }
+
+.upd-card .btn-pri{ margin-top:0; }
+
+.upd-depois{
+    margin-top:10px;
+    background:none;
+    border:none;
+    color:#7b8794;
+    font-size:13.5px;
+    padding:8px;
+    width:100%;
+    cursor:pointer;
 }
 
 .notif{
@@ -1989,6 +2061,109 @@ button, .os, .card, .dia, .chip{ -webkit-user-select:none; user-select:none; }
 .mc-tx small.alerta{ color:var(--vermelho); font-weight:bold; }
 .mc-seta{ color:#B0BEC5; font-size:13px; }
 
+/* ==========================================
+   PAINEL DO DEV (só o papel DEV vê)
+   ========================================== */
+.menu-dev{ display:none; margin:0 18px 14px; }
+.menu-dev-tit{
+    display:flex; align-items:center; gap:8px;
+    font-size:13px; font-weight:bold; text-transform:uppercase; letter-spacing:.4px;
+    color:#00897B; margin:4px 2px 8px;
+}
+.dev-selo{
+    margin-left:auto; font-size:10.5px; text-transform:none; letter-spacing:0;
+    background:#E0F2F1; color:#00695C; border-radius:20px; padding:3px 9px;
+}
+.dev-secao{
+    font-size:11.5px; font-weight:bold; text-transform:uppercase; letter-spacing:.5px;
+    color:var(--cinza); margin:12px 2px 6px;
+}
+.dev-grade{ display:grid; gap:10px; }
+.dev-grade .menu-card{ border-left:4px solid #00897B; }
+.menu-dev .dica{ font-size:12.5px; color:var(--cinza); line-height:1.4; }
+
+/* Cartões exclusivos do DEV (ficam escondidos para líder, técnico e compras) */
+.so-dev{ display:none; }
+
+/* Janelas do DEV */
+.dev-bloco{
+    background:#F5F7FB; border-radius:14px; padding:12px 14px; margin-bottom:12px;
+    border-left:4px solid #00897B;
+}
+.dev-bloco h4{ font-size:13.5px; color:#00695C; margin:0 0 6px; }
+.dev-bloco h4 i{ margin-right:6px; }
+.dev-bloco .dica{ text-align:left; margin:0 0 10px; font-size:12.5px; }
+.dev-bloco .btn-sec, .dev-bloco .btn-pri, .dev-bloco .btn-perigo{ width:100%; margin-top:0; }
+.dev-portao{ display:grid; gap:10px; }
+.dev-banner{
+    background:#E0F2F1; color:#00695C; border-left:4px solid #00897B;
+    border-radius:12px; padding:10px 14px; margin:0 18px 12px; font-size:12.5px; line-height:1.4;
+}
+.dev-banner i{ margin-right:6px; }
+
+/* ==========================================
+   LICENÇA DO APLICATIVO
+   ========================================== */
+.lic-linha{ background:#F5F7FB; border-radius:12px; padding:10px 12px; border-left:4px solid #B0BEC5; }
+.lic-linha b{ display:block; font-size:14.5px; color:#263238; }
+.lic-linha small{ display:block; font-size:12.5px; color:var(--cinza); margin-top:3px; }
+.lic-linha.ok{ background:#E8F5E9; border-left-color:#2E7D32; }
+.lic-linha.ok b{ color:#2E7D32; }
+.lic-linha.aviso{ background:#FFF8E1; border-left-color:#EF6C00; }
+.lic-linha.aviso b{ color:#EF6C00; }
+.lic-linha.ruim{ background:#FDECEA; border-left-color:#E53935; }
+.lic-linha.ruim b{ color:#E53935; }
+.lic-barra{ height:8px; border-radius:6px; background:#E0E6EF; margin-top:8px; overflow:hidden; }
+.lic-barra i{ display:block; height:100%; background:#2E7D32; border-radius:6px; }
+.lic-barra.aviso i{ background:#EF6C00; }
+.lic-barra.ruim i{ background:#E53935; }
+.lic-resumo{
+    background:#E8EEF7; color:#1565C0; border-radius:12px; padding:10px 12px;
+    font-size:12.5px; line-height:1.45; margin-top:4px;
+}
+.lic-resumo i{ margin-right:6px; }
+/* Tabela de preços da mensalidade (1 mês R$ 100, e R$ 100 a mais por mês) */
+.lic-precos{
+    display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:10px 0 12px;
+}
+.lic-preco{
+    background:#F2F6FC; border:1px solid #DCE5F1; border-radius:12px;
+    padding:8px 10px; text-align:center; line-height:1.3;
+}
+.lic-preco b{ display:block; font-size:12.5px; color:#5A6B82; font-weight:600; }
+.lic-preco span{ display:block; font-size:15px; color:#1565C0; font-weight:800; }
+.lic-codigo{
+    background:#263238; color:#B9F6CA; border-radius:12px; padding:14px;
+    font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:17px; letter-spacing:1.5px; text-align:center; margin:10px 0;
+    user-select:all; -webkit-user-select:all; word-break:break-all;
+}
+
+/* Tela de bloqueio */
+.lic-bloqueio{
+    display:none; position:fixed; inset:0; z-index:9999;
+    background:linear-gradient(160deg,#0F2027,#203A43 55%,#2C5364);
+    align-items:center; justify-content:center; padding:20px;
+}
+.lic-bloqueio.on{ display:flex; }
+.lic-card{
+    background:#fff; border-radius:22px; padding:26px 22px; width:100%; max-width:400px;
+    max-height:calc(100vh - 40px); overflow-y:auto;
+    text-align:center; box-shadow:0 18px 40px rgba(0,0,0,.35); position:relative;
+}
+.lic-ico{
+    width:64px; height:64px; border-radius:50%; margin:0 auto 12px;
+    background:#FDECEA; color:#E53935; display:flex; align-items:center; justify-content:center; font-size:26px;
+}
+.lic-card h2{ font-size:19px; color:#263238; margin:0 0 10px; }
+.lic-txt{ font-size:13px; color:var(--cinza); line-height:1.5; margin:0 0 10px; }
+.lic-card .btn-pri, .lic-card .btn-sec{ margin-top:12px; }
+.lic-contato .dica{ font-size:12.5px; }
+.lic-dev{
+    position:absolute; top:6px; right:6px; width:40px; height:40px;
+    background:none; border:none; color:#CFD8DC; font-size:15px;
+}
+
 /* Estoque */
 .est-resumo{ display:flex; gap:8px; margin-bottom:12px; }
 .est-resumo > div{ flex:1; background:#F5F7FB; border-radius:12px; padding:8px; text-align:center; }
@@ -2575,7 +2750,27 @@ body.folha-aberta{ overflow:hidden; }
 .dlg-bt button:active{ transform:scale(.97); }
 .dlg-nao{ background:#EEF2F7; color:#455A64; }
 .dlg-sim{ background:linear-gradient(135deg,#EF5350,#C62828); color:#fff; box-shadow:0 5px 12px rgba(198,40,40,.35); }
+/* Primeiro acesso: botão na tela de login quando a equipe está vazia */
+.login-primeiro{ margin-top:12px; }
+.login-primeiro .btn-sec{ background:rgba(255,255,255,.16); color:#fff; border-color:rgba(255,255,255,.5); }
+.login-vazio b{ color:var(--texto); }
+
+/* Janela com campo para digitar (pedirValor: nome e senha do primeiro líder) */
+.dlg-campo{
+    width:100%;
+    padding:12px 14px;
+    font-size:16px;
+    border:1.5px solid #CFD8DC;
+    border-radius:12px;
+    margin:0 0 16px;
+    text-align:center;
+    color:var(--texto);
+    background:#F7F9FC;
+}
+.dlg-campo:focus{ outline:none; border-color:#1565C0; background:#fff; }
 .dlg.azul .dlg-sim{ background:linear-gradient(135deg,#42A5F5,#1565C0); box-shadow:0 5px 12px rgba(21,101,192,.35); }
+.dlg.info .dlg-sim{ background:linear-gradient(135deg,#42A5F5,#1565C0); box-shadow:0 5px 12px rgba(21,101,192,.35); }
+.dlg.info .dlg-ic{ background:linear-gradient(135deg,#42A5F5,#1565C0); box-shadow:0 0 0 8px #E3F2FD, 0 8px 18px rgba(21,101,192,.35); }
 
 
 /* ==========================================

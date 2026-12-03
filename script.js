@@ -55,6 +55,19 @@ var pickCtx = null;
 var loginSel = null;
 var edId = null;
 var edFoto = "";
+/* DEV: super menu e criação de contas DEV.
+   O papel "dev" NUNCA entra no seletor de acesso do líder (nem no cadastro, nem
+   no editor de perfil). Contas DEV só nascem pelo "Portão do DEV", que fica
+   escondido na tela de login (7 toques no logo) e pede o CÓDIGO do DEV.
+   O código não fica no código do app: fica em localStorage "mc_dev_codigo",
+   criado na primeira vez pelo próprio DEV, ou na empresa (empresa.dev) quando o
+   app já tiver um DEV cadastrado em outro aparelho. */
+var CODIGO_DEV = "MANUT-DEV-2026";  // código de fábrica (primeiro uso de um banco)
+var DEV_PIN_CURTO = false;          // senha do DEV pode ser menor (6+ números)
+var devViaLink = null;              // código vindo do link de uso único (ainda não usado)
+var devToquesLogin = null;          // conta os toques no logo do login (abre o Portão do DEV)
+var devCodigoGuardado = "";         // código digitado no Portão do DEV (vale só nesta aba)
+var devBancoAberto = null;          // quando o portão abriu só a tela do banco do cliente
 
 /* ==========================================
    UTILITÁRIOS
@@ -131,7 +144,26 @@ function user() {
 
 function ehAdmin() {
     var u = user();
+    // O DEV tem o super menu: faz tudo o que o líder faz, em qualquer tela
+    return !!u && (u.papel === "admin" || u.papel === "dev");
+}
+
+// Papel DEV (o super menu só aparece para ele)
+function ehDev() {
+    var u = user();
+    return !!u && u.papel === "dev";
+}
+
+// "Só o líder": aqui o DEV NÃO entra (o menu do DEV não mostra o que é do líder)
+function ehLider() {
+    var u = user();
     return !!u && u.papel === "admin";
+}
+
+// Função do DEV que não é do líder (gerenciar contas DEV, banco, recomeço).
+// devBancoAberto: o DEV abriu o Portão nesta sessão (mesmo sem estar logado).
+function soDev() {
+    return ehDev() || !!devBancoAberto;
 }
 
 function ehCompras() {
@@ -240,6 +272,17 @@ function kvSet(k, v) {
 }
 
 function salvar() {
+    // sai: 1 = modo limpo (cliente novo), 0 = app normal. Grava sempre um número:
+    // um "false" no lugar do valor faria o app voltar a mostrar as OS de exemplo
+    // (normalizar() só entende 1 como modo limpo).
+    empresa.sai = (empresa && empresa.sai === 1) ? 1 : 0;
+    if (empresa.sai === 1) { try { localStorage.setItem("mc_limpo", "1"); } catch (e) {} }
+    // O código/criação do DEV fica guardado junto com a empresa (tabela config do
+    // banco), fora da lista da equipe: quem olhar os membros não vê este dado.
+    if (empresa.dev && typeof empresa.dev === "object") {
+        if (typeof devSelo === "function") empresa.dev.selo = devSelo();
+        empresa.dev.em = empresa.dev.em || Date.now();
+    }
     kvSet("ordens", ordens);
     kvSet("usuarios", usuarios);
     kvSet("setores", setores);
@@ -252,6 +295,18 @@ function salvar() {
 }
 
 function dadosIniciais() {
+    // Modo limpo (cliente novo): os dados de exemplo nunca são criados.
+    // A trava fica no localStorage: o app pode ser aberto algumas vezes durante o
+    // recomeço, e em alguma delas o "sai" ainda não foi lido do banco.
+    var travado = false;
+    try { travado = localStorage.getItem("mc_limpo") === "1"; } catch (e) {}
+    if (travado || (empresa && empresa.sai === 1)) {
+        usuarios = [];
+        ordens = [];
+        setores = SETORES_PADRAO.slice();
+        eventos = [];
+        return;
+    }
     usuarios = [
         { id: 1, nome: "Líder",  papel: "admin",   pin: "1234", funcao: "Líder de Manutenção", tel: "", foto: "" },
         { id: 2, nome: "André",  papel: "tecnico", pin: "1111", funcao: "Técnico Mecânico",    tel: "", foto: "" },
@@ -294,6 +349,32 @@ function normalizar() {
     if (!empresa.nome) empresa.nome = "";
     if (!empresa.logo) empresa.logo = "";
     if (!empresa.meta) empresa.meta = 0;
+    empresa.sai = (empresa.sai === 1 || empresa.sai === true) ? 1 : 0;   // sempre número (ver salvar())
+    // sai=1: modo limpo para começar com outro cliente (ver RECOMEcar-com-outro-cliente.md).
+    // Nesse modo o app não volta a mostrar as OS de exemplo, e toda lista de exemplo
+    // que ainda existir na memória é descartada.
+    if (empresa.sai === 1) {
+        ordens = [];
+        eventos = [];
+        avisos = [];
+        estoque = [];
+        compras = [];
+        // equipe de exemplo ainda guardada de uma tentativa anterior
+        if (usuarios.length === 4 && usuarios[0].nome === "Líder" && usuarios[1].nome === "André" &&
+            usuarios[2].nome === "Marcos" && usuarios[3].nome === "Carlos") {
+            usuarios = [];
+        }
+        if (typeof lidos !== "undefined" && lidos && typeof lidos === "object") {
+            for (var lk in lidos) delete lidos[lk];
+        }
+        // avisos já lidos/dispensados pelos técnicos do cliente antigo
+        try {
+            Object.keys(localStorage).forEach(function (k) {
+                if (k.indexOf("mc_lidos_") === 0 || k.indexOf("mc_disp_") === 0) localStorage.removeItem(k);
+            });
+        } catch (e) {}
+        setores = SETORES_PADRAO.slice();
+    }
     if (!avisos) avisos = [];
     if (!estoque) estoque = [];
     if (!compras) compras = [];
@@ -363,27 +444,41 @@ function desembrulharListas() {
 
 /* ==========================================
    LOGIN / SESSÃO
-========================================== */
+   ========================================== */
 function renderLogin() {
     var q = $("loginBusca").value.trim().toLowerCase();
+
+    // Equipe vazia (cliente novo): oferece criar o primeiro líder na própria tela de login
+    var prim = $("loginPrimeiro");
+    if (prim) prim.style.display = usuarios.length ? "none" : "block";
 
     var lista = usuarios.filter(function (u) {
         if (!q) return true;
         return (u.nome + " " + u.funcao).toLowerCase().indexOf(q) !== -1;
     }).sort(function (a, b) {
-        if (a.papel !== b.papel) return a.papel === "admin" ? -1 : 1;   // líder primeiro
+        // líder primeiro, depois o DEV; o resto em ordem alfabética
+        var peso = function (p) { return p === "admin" ? 0 : (p === "dev" ? 1 : 2); };
+        if (a.papel !== b.papel) return peso(a.papel) - peso(b.papel);
         return a.nome.localeCompare(b.nome, "pt-BR");
     });
 
     if (!lista.length) {
-        $("loginUsers").innerHTML = '<div class="login-vazio">Nenhum usuário encontrado.</div>';
+        $("loginUsers").innerHTML = '<div class="login-vazio">' +
+            (usuarios.length ? "Nenhum usuário encontrado." :
+                "<b>Bem-vindo!</b><br>" +
+                "A equipe ainda não foi cadastrada neste app.<br>" +
+                "Toque em <b>Criar o primeiro líder</b> aqui embaixo (nome e senha de 4 números). " +
+                "Depois, no menu <b>Perfil &gt; Equipe</b>, cadastre os técnicos.") +
+            '</div>';
         return;
     }
 
     $("loginUsers").innerHTML = lista.map(function (u) {
-        return '<button class="login-item' + (u.papel === "admin" ? " admin" : "") + '" onclick="selecionarLogin(' + u.id + ')">' +
+        return '<button class="login-item' + (u.papel === "admin" ? " admin" : "") + (u.papel === "dev" ? " dev" : "") + '" onclick="selecionarLogin(' + u.id + ')">' +
             avatarHTML(u, "av") +
-            '<span class="login-item-tx"><b>' + esc(u.nome) + '</b><small>' + (u.papel === "admin" ? "Líder · " : "") + esc(u.funcao) + '</small></span>' +
+            '<span class="login-item-tx"><b>' + esc(u.nome) + '</b><small>' +
+                (u.papel === "admin" ? "Líder · " : (u.papel === "dev" ? "DEV · " : "")) +
+                esc(u.funcao) + '</small></span>' +
             '<i class="fa-solid fa-chevron-right"></i></button>';
     }).join("");
 }
@@ -397,7 +492,7 @@ function aplicarMarca() {
         ? '<img src="' + empresa.logo + '" alt="Logo">'
         : '<i class="fa-solid fa-screwdriver-wrench"></i>';
 
-    $("loginEmpresa").textContent = empresa.nome || "Controle de Manutenção";
+    $("loginEmpresa").textContent = empresa.nome || "Manutenção";
 
     var t = $("topoLogo");
     t.style.display = temLogo ? "block" : "none";
@@ -415,6 +510,44 @@ function mostrarLogin() {
     renderLogin();
 }
 
+/* Primeiro acesso (banco de cliente novo, equipe vazia): cria o líder
+   usando as caixas de confirmação do app em vez de caixas do navegador. */
+var primeiroNome = "";
+var primeiroPin = "";
+var primeiroFuncao = "";
+var primeiroEtapa = 0;
+
+function primeiroAcesso() {
+    if (usuarios.length) { toast("A equipe já está cadastrada"); return; }
+    primeiroNome = "";
+    pedirValor({
+        ic: "fa-user-shield", titulo: "Criar o primeiro líder", sim: "Continuar", nao: "Cancelar",
+        texto: 'A equipe deste app está vazia. Agora você vai cadastrar a <b>pessoa responsável</b> (acesso de líder), ' +
+               'com nome e uma senha de 4 números.<br><br>Depois, no app: <b>Perfil &gt; Equipe &gt; Adicionar à equipe</b> cadastra os técnicos.',
+        dica: "Nome do líder", valor: "", tipo: "text"
+    }, function (v) {
+        primeiroNome = String(v || "").trim();
+        if (!primeiroNome) { toast("Informe o nome"); return; }
+        pedirValor({
+            ic: "fa-key", titulo: "Senha do líder", sim: "Criar líder", nao: "Cancelar",
+            texto: 'Digite uma senha de <b>4 números</b>. É com ela que o líder entra no aplicativo.',
+            dica: "4 números", valor: "", tipo: "password"
+        }, function (p) {
+            var pin = String(p || "").replace(/\D/g, "");
+            if (!/^\d{4}$/.test(pin)) { toast("A senha precisa ter 4 números"); return; }
+            usuarios = [{
+                id: proximoId(usuarios), nome: primeiroNome, papel: "admin", pin: pin,
+                funcao: "Líder de Manutenção", tel: "", foto: ""
+            }];
+            normalizar();
+            salvar();
+            renderLogin();
+            aplicarMarca();
+            toast("Líder criado ✔ Entre com a senha escolhida");
+        });
+    });
+}
+
 function selecionarLogin(id) {
     var u = userPorId(id);
     if (!u) return;
@@ -422,7 +555,8 @@ function selecionarLogin(id) {
     $("loginAv").className = "login-av";
     setAvatar($("loginAv"), u);
     $("loginNome").textContent = u.nome;
-    $("loginFuncao").textContent = u.papel === "admin" ? "Líder · " + u.funcao : u.funcao;
+    $("loginFuncao").textContent = u.papel === "admin" ? "Líder · " + u.funcao
+        : (u.papel === "dev" ? "DEV · " + u.funcao : u.funcao);
     $("pinInput").value = "";
     $("loginErro").classList.remove("on");
     $("loginEscolha").style.display = "none";
@@ -454,15 +588,29 @@ function entrar() {
 
 function iniciarSessao(id) {
     sessao = id;
+    // Licença vencida: o cliente não entra (o DEV e o Portão do DEV seguem)
+    if (typeof licConferir === "function" && licConferir()) {
+        try { localStorage.removeItem("mc_sessao"); } catch (e) {}
+        sessao = null;
+        document.body.className = document.body.className.replace(/papel-\w+/g, "");
+        mostrarLogin();
+        return;
+    }
     // ao abrir o app, a lista de OS começa mostrando TODAS (antes o "Minhas"
     // ficava ligado e o técnico só via as próprias OS)
     soMinhas = false;
     try { localStorage.setItem("mc_sessao", String(id)); } catch (e) {}
     var adm = ehAdmin();
     document.body.classList.toggle("papel-admin", adm);
+    document.body.classList.toggle("papel-dev", ehDev());
+    document.body.classList.toggle("papel-lider", ehLider());
     document.body.classList.toggle("papel-tec", !adm && !ehCompras());
     document.body.classList.toggle("papel-compras", ehCompras());
     $("login").classList.remove("on");
+    $("login").classList.remove("por-cima");
+    // Sessão nova: o aparelho volta a obedecer a licença (o DEV entra porque
+    // ehDev() libera; o líder só entra com licença válida)
+    if (typeof devSessaoPortao !== "undefined") devSessaoPortao = 0;
     aplicarMarca();
     filtro = "todas";
     soMinhas = false;
@@ -472,13 +620,27 @@ function iniciarSessao(id) {
     montarSelects();
     ir(ehCompras() ? "p-compras" : "inicio");
     setTimeout(notificarSistema, 1200);
+    setTimeout(renderDevUi, 30);
+    // Licença: com o DEV dentro do app não pode sobrar a tela de bloqueio na frente
+    if (typeof licConferir === "function") setTimeout(licConferir, 0);
 }
 
 function sair() {
     try { localStorage.removeItem("mc_sessao"); } catch (e) {}
     sessao = null;
+    devBancoAberto = null;
+    devCodigoGuardado = "";
+    if (typeof devSessaoPortao !== "undefined") devSessaoPortao = 0;
+    ["papel-dev", "papel-admin", "papel-lider", "papel-tec", "papel-compras"].forEach(function (c) {
+        document.body.classList.remove(c);
+    });
     fecharOS();
     mostrarLogin();
+    if (typeof licConferir === "function") licConferir();
+    // Quem saiu pode ser outro usuário (ex.: DEV sai e o líder entra): o login
+    // fica aberto, por cima da tela de bloqueio se a licença estiver vencida.
+    // A trava continua na hora de entrar (só licença válida ou DEV).
+    if (typeof licAbrirLogin === "function" && typeof licAtiva === "function" && !licAtiva()) licAbrirLogin();
 }
 
 /* ==========================================
@@ -490,7 +652,7 @@ function cabecalho(nome) {
     if (nome === "inicio") {
         var fest = u && aniversariantesDoDia(hoje()).some(function (x) { return x.id === u.id; });
         return [dataLonga(new Date()), fest ? "🎉 Parabéns, " + u.nome + ", pelo seu dia!"
-            : saudacao() + (u ? ", " + u.nome + " · " + (adm ? "Painel do líder" : "Painel do técnico") : "")];
+            : saudacao() + (u ? ", " + u.nome + " · " + (ehDev() ? "Painel do DEV" : adm ? "Painel do líder" : "Painel do técnico") : "")];
     }
     if (nome === "os")         return ["Ordens de Serviço", ordens.length + " ordens cadastradas"];
     if (nome === "calendario") return ["Calendário", "Prazos, serviços e eventos"];
@@ -501,7 +663,7 @@ function cabecalho(nome) {
     if (nome === "p-compras")  return ["Compras", "Solicitações e pedidos"];
     if (nome === "p-empresa")  return ["Empresa", "Logo e nome"];
     if (nome === "p-setores")  return ["Setores", "Locais de atendimento"];
-    if (nome === "p-dados")    return ["Dados", "Backup e limpeza"];
+    if (nome === "p-dados")    return ["Dados", "DEV · banco, backup e recomeço"];
     if (nome === "nova") {
         var ed = $("fId").value;
         if (ed) return ["Editar OS", "OS " + num(ed)];
@@ -593,6 +755,128 @@ function atualizarSinc() {
     var b = $("sinc");
     if (!b) return;
     b.classList.remove("on", "offline", "online", "enviando");
+}
+
+/* ==========================================
+   TROCAR O BANCO DE DADOS (sem mexer no código)
+   A pessoa cola o endereço (Project URL) e a chave (publishable / anon) do
+   projeto novo do Supabase. Guardamos só neste aparelho e recarregamos o app.
+   Depois de trocar, o app começa a ler o banco novo na hora; para apagar a
+   equipe/OS do cliente antigo deste aparelho, use o cartão
+   "Recomeçar com outro cliente" logo abaixo na mesma tela.
+========================================= */
+function bancoRotulo() {
+    var u = (typeof SB_URL === "string") ? SB_URL : "";
+    var m = u.match(/^https?:\/\/([a-z0-9]+)\.supabase\.co/i);
+    return m ? m[1] : (u || "—");
+}
+
+function renderBancoAtual() {
+    var el = $("bancoAtual");
+    if (!el) return;
+    var escolhido = (typeof mcBanco !== "undefined") && mcBanco;
+    el.innerHTML = "Banco em uso: <b>" + esc(bancoRotulo()) + "</b>" +
+        (escolhido ? " <small>(escolhido neste aparelho)</small>" : " <small>(o do arquivo supabase.js)</small>");
+    // O resto da tela de Dados (banco, backup, recomeço) é só do DEV
+    var box = document.querySelector("#v-p-dados .so-dev");
+    if (box) box.style.display = soDev() ? "" : "none";
+    var ban = document.querySelector("#v-p-dados .dev-banner");
+    if (ban) ban.style.display = soDev() ? "" : "none";
+}
+
+function abrirTrocarBanco() {
+    // Trocar o banco é só do DEV (pelo painel do DEV ou pelo Portão do DEV)
+    if (!soDev()) { toast("Só o DEV troca o banco de dados"); return; }
+    var escolhido = (typeof mcBanco !== "undefined") && mcBanco;
+    var h = '<div class="sheet-alca"></div><h2>Trocar o banco de dados</h2>' +
+        '<p class="dica" style="margin:0 0 12px">Cole os dois dados do projeto novo do Supabase, em ' +
+        '<b>Project Settings &gt; API</b>: o <b>Project URL</b> e a chave <b>publishable</b> (ou a <b>anon public</b>). ' +
+        'A troca vale só para <b>este aparelho</b>.</p>' +
+        '<label class="campo" id="cBancoUrl"><span>Project URL</span>' +
+            '<input type="url" id="bancoUrl" inputmode="url" autocomplete="off" spellcheck="false" ' +
+            'placeholder="https://xxxxxxxx.supabase.co" value="' + esc(SB_URL) + '">' +
+            '<em class="erro">Cole o endereço do projeto (https://xxxx.supabase.co).</em></label>' +
+        '<label class="campo" id="cBancoKey"><span>Chave (publishable ou anon public)</span>' +
+            '<input type="text" id="bancoKey" autocomplete="off" spellcheck="false" ' +
+            'placeholder="sb_publishable_... ou eyJhbGciOi..." value="' + esc(escolhido ? SB_KEY : "") + '">' +
+            '<em class="erro">Cole a chave do projeto.</em></label>' +
+        '<p class="dica" style="margin:0 0 12px">Não use a chave <b>service_role</b>: ela dá acesso total ao banco e não deve ficar no aplicativo.</p>' +
+        '<p class="dica" style="margin:0 0 12px">No projeto novo, rode o <b>supabase.sql</b> no SQL Editor antes de usar (cria as tabelas, as permissões e o bucket de fotos).</p>' +
+        (escolhido ? '<button class="btn-sec cheio" onclick="voltarBancoArquivo()"><i class="fa-solid fa-rotate-left"></i> Voltar ao banco do arquivo</button>' : "") +
+        '<div class="sheet-acoes">' +
+            '<button class="btn-sec" onclick="fecharOS()">Cancelar</button>' +
+            '<button class="btn-pri" onclick="salvarTrocaBanco()"><i class="fa-solid fa-check"></i> Salvar e conectar</button>' +
+        '</div>';
+    $("sheet").innerHTML = h;
+    $("overlay").classList.add("on");
+    $("sheet").classList.add("on");
+    document.body.classList.add("folha-aberta");
+    try { $("bancoUrl").focus(); } catch (e) {}
+}
+
+function salvarTrocaBanco() {
+    if (!soDev()) { toast("Só o DEV troca o banco de dados"); return; }
+    var url = (($("bancoUrl") || {}).value || "").trim();
+    var key = (($("bancoKey") || {}).value || "").trim();
+    var u = (typeof sbBancoNormalizar === "function") ? sbBancoNormalizar(url) : url;
+
+    var okUrl = /^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(u);
+    if ($("cBancoUrl")) $("cBancoUrl").classList.toggle("invalido", !okUrl);
+    if (!okUrl) { toast("Endereço inválido: use https://xxxx.supabase.co"); return; }
+
+    var okKey = key.length >= 20;
+    if ($("cBancoKey")) $("cBancoKey").classList.toggle("invalido", !okKey);
+    if (!okKey) { toast("Cole a chave do projeto novo"); return; }
+
+    if (/service_role/i.test(key)) {
+        toast("Não use a chave service_role no aplicativo");
+        return;
+    }
+
+    var mesmo = (upURLBanco(u) === upURLBanco(SB_URL));
+    if (mesmo && key === SB_KEY) { toast("Este já é o banco em uso"); fecharOS(); return; }
+
+    var texto = mesmo
+        ? "A chave deste banco será atualizada neste aparelho. Continuar?"
+        : 'O app vai passar a usar o banco <b>' + esc(bancoRotuloDe(u)) + '</b> e recarregar. ' +
+          'Os dados de <b>outro cliente</b> que estão neste aparelho continuam aqui até você usar ' +
+          '<b>Recomeçar com outro cliente</b> (Perfil > Dados). Se for um banco já em uso por outra pessoa, ' +
+          'os dados dele aparecem normalmente.';
+    pedirConfirmacao({
+        ic: "fa-right-left", titulo: "Trocar o banco de dados?", sim: "Sim, conectar", nao: "Cancelar",
+        texto: texto
+    }, function () {
+        if (typeof sbBancoSalvar !== "function" || !sbBancoSalvar(u, key)) {
+            toast("Não foi possível guardar o banco neste aparelho");
+            return;
+        }
+        pedirConfirmacao({
+            ic: "fa-rotate-right", titulo: "Conectando ao banco novo", sim: "Recarregar agora", nao: "Depois",
+            texto: 'Banco guardado. Toque em <b>Recarregar agora</b> para o app ler tudo do banco novo. ' +
+                   'Se preferir, feche e abra o app.'
+        }, function () { location.reload(); });
+    });
+}
+
+function upURLBanco(u) { return String(u || "").trim().replace(/\/+$/, "").toLowerCase(); }
+
+function bancoRotuloDe(u) {
+    var m = String(u || "").match(/^https?:\/\/([a-z0-9]+)\.supabase\.co/i);
+    return m ? m[1] : (u || "");
+}
+
+function voltarBancoArquivo() {
+    if (!soDev()) { toast("Só o DEV troca o banco de dados"); return; }
+    pedirConfirmacao({
+        ic: "fa-rotate-left", titulo: "Voltar ao banco do arquivo?", sim: "Sim, voltar", nao: "Cancelar",
+        texto: 'O app volta a usar o banco escrito no <b>supabase.js</b> neste aparelho e recarrega.'
+    }, function () {
+        if (typeof sbBancoEsquecer === "function") sbBancoEsquecer();
+        pedirConfirmacao({
+            ic: "fa-rotate-right", titulo: "Banco do arquivo de volta", sim: "Recarregar agora", nao: "Depois",
+            texto: 'O app volta a usar o banco escrito no <b>supabase.js</b>. Toque em <b>Recarregar agora</b> para aplicar.'
+        }, function () { location.reload(); });
+    });
 }
 
 // Tela explicando a conexão (Perfil > Dados e backup > Conexão com o banco)
@@ -713,6 +997,8 @@ function saudacao() {
 
 function renderTudo() {
     if (!user()) return;
+    renderDevUi();
+    if (typeof licAplicar === "function") licAplicar();
     if (viewAtual === "inicio")     renderInicio();
     if (viewAtual === "os")         renderOS();
     if (viewAtual === "calendario") renderCalendario();
@@ -1516,6 +1802,43 @@ function pedirConfirmacao(o, ok) {
     d.querySelector(".dlg-nao").focus();
 }
 
+/* Janela simples com um campo para digitar (usa o mesmo estilo das confirmações).
+   Usada no primeiro acesso para pedir o nome e a senha do líder. */
+function pedirValor(o, ok) {
+    fecharDlg();
+    var d = document.createElement("div");
+    d.id = "dlgConf";
+    d.className = "dlg-fundo";
+    d.innerHTML = '<div class="dlg info" role="dialog" aria-modal="true">' +
+        '<div class="dlg-ic"><i class="fa-solid ' + (o.ic || "fa-pen") + '"></i></div>' +
+        '<h3>' + esc(o.titulo) + '</h3>' +
+        '<p>' + o.texto + '</p>' +
+        '<input class="dlg-campo" type="' + (o.tipo || "text") + '" ' +
+            (o.tipo === "password" ? 'inputmode="numeric" maxlength="4" ' : 'maxlength="30" ') +
+            'value="' + esc(o.valor || "") + '" placeholder="' + esc(o.dica || "") + '">' +
+        '<div class="dlg-bt">' +
+            '<button type="button" class="dlg-nao">' + esc(o.nao || "Cancelar") + '</button>' +
+            '<button type="button" class="dlg-sim"><i class="fa-solid fa-check"></i> ' + esc(o.sim || "Salvar") + '</button>' +
+        '</div></div>';
+    document.body.appendChild(d);
+    var campo = d.querySelector(".dlg-campo");
+
+    function enviar() {
+        var v = campo.value;
+        fecharDlg();
+        ok(v);
+    }
+
+    d.addEventListener("click", function (e) { if (e.target === d) fecharDlg(); });
+    d.querySelector(".dlg-nao").onclick = fecharDlg;
+    d.querySelector(".dlg-sim").onclick = enviar;
+    campo.addEventListener("keydown", function (e) { if (e.key === "Enter") enviar(); });
+    requestAnimationFrame(function () {
+        d.classList.add("on");
+        setTimeout(function () { try { campo.focus(); } catch (e) {} }, 60);
+    });
+}
+
 function excluirEvento(id) {
     var ev = eventos.filter(function (e) { return e.id === Number(id); })[0];
     pedirConfirmacao({
@@ -1556,6 +1879,7 @@ function renderSub() {
     if (viewAtual === "p-equipe")  renderEquipe();
     if (viewAtual === "p-empresa") renderEmpresa();
     if (viewAtual === "p-setores") renderSetoresPerfil();
+    if (viewAtual === "p-dados")   renderBancoAtual();
 }
 
 function renderPerfil() {
@@ -1567,6 +1891,7 @@ function renderPerfil() {
     renderRanking();
     renderConqCard();
     renderExpCard();
+    if (typeof renderLicenca === "function") renderLicenca();
 
     // Cada número é um atalho para a lista correspondente
     function st(n, rot, acao, ic) {
@@ -1641,8 +1966,9 @@ function abrirEditor(id) {
         '<label class="campo"><span>Função</span><input type="text" id="edFuncao" maxlength="40" placeholder="Ex: Eletricista" value="' + esc(u.funcao) + '"></label>' +
         '<label class="campo"><span>Telefone</span><input type="tel" id="edTel" maxlength="20" placeholder="(11) 99999-9999" value="' + esc(u.tel) + '"></label>' +
         '<label class="campo"><span>Data de nascimento <small class="opc">(opcional · a equipe é avisada no aniversário)</small></span><input type="date" id="edNasc" value="' + esc(u.nasc || "") + '"></label>' +
-        (ehAdmin() && id !== sessao
-            ? '<label class="campo"><span>Acesso</span><select id="edPapel">' + opcoesPapel(u.papel) + '</select></label>'
+        (ehAdmin() && id !== sessao && u.papel !== "dev"
+            ? '<label class="campo"><span>Acesso</span><select id="edPapel">' + opcoesPapel(u.papel) + '</select></label>' +
+              '<p class="dica" style="margin:-4px 0 10px">Conta DEV não aparece aqui: só o próprio DEV cria outra conta DEV.</p>'
             : "") +
         '<label class="campo"><span>Nova senha (4 números) — opcional</span><input type="password" id="edPin" inputmode="numeric" maxlength="4" placeholder="••••"></label>' +
         '<div class="sheet-acoes">' +
@@ -1766,16 +2092,18 @@ function salvarEditor() {
     var pin = $("edPin").value.trim();
     if (!nome) { $("cEdNome").classList.add("invalido"); return; }
     if (pin && !/^\d{4}$/.test(pin)) { toast("A senha deve ter 4 números"); return; }
+    // Conta DEV: só o próprio DEV mexe (o líder nunca tira nem muda o acesso do DEV)
+    if (u.papel === "dev" && !ehDev()) { toast("Conta DEV só é alterada pelo próprio DEV"); return; }
 
     u.nome = nome;
     u.tel = $("edTel").value.trim();
     u.nasc = $("edNasc").value || "";
     u.foto = edFoto;
 
-    // Acesso (só o líder troca o de outra pessoa)
+    // Acesso (só o líder troca o de outra pessoa; conta DEV nunca muda por aqui)
     var papelAntigo = u.papel || "tecnico";
     var selPapel = $("edPapel");
-    if (selPapel) {
+    if (selPapel && papelAntigo !== "dev") {
         var novoPapel = selPapel.value;
         if (PAPEIS.map(function (p) { return p[0]; }).indexOf(novoPapel) === -1) novoPapel = papelAntigo;
         if (novoPapel !== papelAntigo) {
@@ -1821,8 +2149,10 @@ function acessoMudou(u, antes, depois) {
 function renderEquipe() {
     var t = usuarios.filter(function (u) { return u.id !== sessao; });
     $("listaEquipe").innerHTML = t.length ? t.map(function (u) {
+        var rot = u.papel === "compras" ? ' · acesso Compras'
+            : (u.papel === "admin" ? ' · Líder' : (u.papel === "dev" ? ' · DEV' : ''));
         return '<div class="membro" onclick="abrirEditor(' + u.id + ')">' + avatarHTML(u, "av") +
-               '<div class="info"><b>' + esc(u.nome) + '</b><small>' + esc(u.funcao) + (u.papel === "compras" ? ' · acesso Compras' : (u.papel === "admin" ? ' · Líder' : '')) + '</small></div>' +
+               '<div class="info"><b>' + esc(u.nome) + '</b><small>' + esc(u.funcao) + rot + '</small></div>' +
                '<button class="ed" onclick="event.stopPropagation();abrirEditor(' + u.id + ')" aria-label="Editar"><i class="fa-solid fa-pen"></i></button>' +
                '<button onclick="event.stopPropagation();removerTecnico(' + u.id + ')" aria-label="Remover"><i class="fa-solid fa-trash"></i></button></div>';
     }).join("") : '<div class="vazio">Ninguém cadastrado na equipe.</div>';
@@ -1833,6 +2163,8 @@ function addTecnico() {
     var pin = $("eqPin").value.trim();
     var papelSel = $("eqPapel").value;
     var papel = papelSel === "compras" ? "compras" : (papelSel === "admin" ? "admin" : "tecnico");
+    // O líder NUNCA cria conta DEV: a única porta é o Portão do DEV (login + código)
+    if (papel === "dev") { toast("Conta DEV só é criada pelo Portão do DEV"); return; }
     if (!nome) { toast("Informe o nome"); return; }
     if (!/^\d{4}$/.test(pin)) { toast("A senha deve ter 4 números"); return; }
     usuarios.push({
@@ -1857,6 +2189,8 @@ function removerTecnico(id) {
     }
     var abertas = ordens.filter(function (o) { return o.tecId === id && o.status !== "final"; }).length;
     if (abertas) { toast("Reatribua as " + abertas + " OS abertas dele antes de remover"); return; }
+    // A conta DEV não é removida pelo líder (só o próprio DEV)
+    if (alvo && alvo.papel === "dev" && !ehDev()) { toast("A conta DEV só pode ser removida pelo próprio DEV"); return; }
     pedirConfirmacao({
         ic: "fa-user-minus", titulo: "Remover da equipe?", sim: "Sim, remover",
         texto: '<b>' + esc(nomeDe(id)) + '</b> perderá o acesso ao aplicativo. Essa ação não pode ser desfeita.'
@@ -1914,6 +2248,7 @@ function removerSetor(i) {
 }
 
 function exportar() {
+    if (!soDev()) { toast("Backup é só do DEV"); return; }
     try {
         var blob = new Blob([JSON.stringify({ usuarios: usuarios, ordens: ordens, setores: setores, eventos: eventos, avisos: avisos, empresa: empresa, estoque: estoque, compras: compras })], { type: "application/json" });
         var a = document.createElement("a");
@@ -1928,7 +2263,39 @@ function exportar() {
     }
 }
 
+/* ==========================================
+   RECOMEÇO COM OUTRO CLIENTE (modo limpo)
+   Usado uma vez, ao trocar o banco do Supabase para o de outro cliente.
+   Grava empresa.sai = 1 e abre o app numa cópia de trabalho com a marca
+   "RECOME.md", que apaga todo o conteúdo DESTE aparelho e marca o banco novo
+   como vazio. Sem essa cópia, o app reenviaria a equipe antiga para o banco novo.
+   Passo a passo em RECOMEcar-com-outro-cliente.md (na pasta do projeto).
+========================================= */
+function recomecarCliente() {
+    if (!soDev()) { toast("Só o DEV recomeça com outro cliente"); return; }
+    pedirConfirmacao({
+        ic: "fa-users-rectangle", titulo: "Recomeçar com outro cliente?", sim: "Sim, continuar",
+        texto: 'Isso serve <b>só</b> depois de você informar o banco novo em ' +
+               '<b>Perfil &gt; Dados &gt; Trocar o banco de dados</b> (ou trocar o <b>supabase.js</b>). ' +
+               'Vai apagar <b>deste aparelho</b> as OS, a equipe, os avisos, o estoque, as compras e o calendário. ' +
+               'O banco do cliente antigo <b>não</b> é afetado. Faça um backup antes, se quiser guardar o histórico.'
+    }, function () {
+        pedirConfirmacao({
+            ic: "fa-triangle-exclamation", titulo: "Apagar tudo deste aparelho?", sim: "Apagar e recomeçar", nao: "Cancelar",
+            texto: 'O app vai fechar, apagar os dados locais e abrir de novo em branco. Essa ação não pode ser desfeita.'
+        }, function () {
+            empresa.sai = 1;          // normalizar() passa a descartar os dados de exemplo
+            salvar();
+            // Cópia de trabalho com o mesmo código, mas com um manifest diferente:
+            // assim o navegador entende que é outro app, sem o cache e sem os dados antigos.
+            var alvo = (location.pathname.replace(/[^/]*$/, "") || "") + "RECOME.html";
+            location.replace(alvo);
+        });
+    });
+}
+
 function limparTudo() {
+    if (!soDev()) { toast("Apagar os dados é só do DEV"); return; }
     pedirConfirmacao({
         ic: "fa-triangle-exclamation", titulo: "Apagar todas as OS?", sim: "Sim, apagar tudo",
         texto: '<b>Todas</b> as ordens de serviço serão apagadas, junto com as fotos. Essa ação não pode ser desfeita.'
@@ -1943,7 +2310,7 @@ function limparTudo() {
 /* Zerar conquistas e ranking de todos (recomeço geral).
    Não apaga nenhuma OS: elas só deixam de valer para pontos, ranking e conquistas. */
 function zerarConquistas() {
-    if (!ehAdmin()) return;
+    if (!soDev()) { toast("Zerar conquistas é só do DEV"); return; }
     pedirConfirmacao({
         ic: "fa-rotate-left", titulo: "Zerar conquistas e ranking?", sim: "Sim, continuar",
         texto: 'Vai zerar <b>as conquistas, as barras de EXP e nível do perfil, os pontos e o ranking (semanal e mensal)</b> de <b>todos os técnicos</b>. ' +
@@ -7019,7 +7386,25 @@ function iniciarApp(r) {
     estoque = r[6] || [];
     compras = r[7] || [];
 
-    if (!ordens || !usuarios) {
+    // Banco novo (modo limpo): a lista de dados de exemplo NÃO pode ser criada de
+    // jeito nenhum. Antes, `!usuarios` era falso para [] e a equipe de exemplo
+    // aparecia (e subia para o banco novo). Aqui a trava vale antes de qualquer
+    // outra coisa, inclusive para listas vazias vindas do servidor.
+    var travado = false;
+    try { travado = localStorage.getItem("mc_limpo") === "1"; } catch (e) {}
+    var modoLimpo = travado || (empresa && empresa.sai === 1) ||
+        (r.length >= 2 && !(usuarios && usuarios.length) && !(ordens && ordens.length));
+    if (modoLimpo) {
+        if (!empresa || typeof empresa !== "object") empresa = { nome: "", logo: "" };
+        empresa.sai = 1;
+        ordens = ordens || [];
+        usuarios = usuarios || [];
+        setores = setores || SETORES_PADRAO.slice();
+        eventos = eventos || [];
+        avisos = avisos || [];
+        estoque = estoque || [];
+        compras = compras || [];
+    } else if (!ordens || !usuarios) {
         dadosIniciais();
     }
     normalizar();
@@ -7032,9 +7417,13 @@ function iniciarApp(r) {
     var s = 0;
     try { s = Number(localStorage.getItem("mc_sessao")); } catch (e) {}
 
+    // Licença vencida: mostra o bloqueio antes de qualquer outra coisa
+    if (typeof licConferir === "function") licConferir();
+
     if (s && userPorId(s)) {
         iniciarSessao(s);
     } else {
         mostrarLogin();
     }
+    if (typeof renderLicenca === "function") setTimeout(renderLicenca, 60);
 }

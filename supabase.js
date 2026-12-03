@@ -12,7 +12,65 @@
 var SB_URL = "https://llmwmqmkqhwjvilkpseq.supabase.co";
 var SB_KEY = "sb_publishable_7wXP-xiLJJ2H12qD6YN0WQ_keb0PneE";
 var SB_BUCKET = "fotos";
-var SB_VERSAO = 6;   // sobe quando este arquivo mudar (aparece em Dados e backup)
+var SB_VERSAO = 7;   // sobe quando este arquivo mudar (aparece em Dados e backup)
+
+/* ==========================================
+   BANCO ESCOLHIDO NO APP (Perfil > Dados > Trocar o banco de dados)
+   Quem não mexe em código pode conectar o app a outro projeto do Supabase
+   digitando o endereço e a chave. A escolha fica guardada neste aparelho
+   (localStorage "mc_banco") e vale na hora, sem mexer no supabase.js.
+   Para voltar ao banco deste arquivo: função sbBancoEsquecer().
+========================================= */
+var mcBanco = null;
+
+function sbBancoLer() {
+    try {
+        var t = localStorage.getItem("mc_banco");
+        if (!t) return null;
+        var o = JSON.parse(t);
+        if (!o || !o.url || !o.key) return null;
+        return o;
+    } catch (e) { return null; }
+}
+
+(function () {
+    mcBanco = sbBancoLer();
+    if (mcBanco) {
+        SB_URL = mcBanco.url;
+        SB_KEY = mcBanco.key;
+    }
+})();
+
+/* Limpa o endereço digitado e confere se parece um projeto do Supabase */
+function sbBancoNormalizar(url) {
+    var u = String(url || "").trim();
+    u = u.replace(/\s+/g, "");
+    if (!u) return "";
+    if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+    // colou o endereço inteiro do painel (https://supabase.com/dashboard/project/xxxx)
+    var m = u.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+    if (m) u = "https://" + m[1] + ".supabase.co";
+    u = u.replace(/\/+$/, "");
+    u = u.replace(/\/rest\/v1.*$/i, "");
+    u = u.replace(/\/auth\/v1.*$/i, "");
+    u = u.replace(/\/+$/, "");
+    return u;
+}
+
+/* Guarda o banco escolhido e recarrega o app (para ler tudo do banco novo) */
+function sbBancoSalvar(url, key) {
+    var u = sbBancoNormalizar(url);
+    var k = String(key || "").trim();
+    if (!u || !k) return false;
+    try { localStorage.setItem("mc_banco", JSON.stringify({ url: u, key: k, em: Date.now() })); }
+    catch (e) { return false; }
+    return true;
+}
+
+/* Volta ao banco escrito no supabase.js */
+function sbBancoEsquecer() {
+    try { localStorage.removeItem("mc_banco"); } catch (e) {}
+}
 
 var sb = null;
 var sbOnline = false;
@@ -184,7 +242,9 @@ function sbMotivoErro(e) {
     if (cod === "PGRST205" || cod === "42P01" || /could not find the table|does not exist|schema cache/i.test(m))
         return "Conectou ao Supabase, mas as tabelas não existem: rode o supabase.sql no SQL Editor.";
     if (cod === "PGRST301" || /invalid api key|apikey|jwt|unauthorized|401/i.test(m))
-        return "Chave do Supabase recusada: confira SB_KEY no supabase.js.";
+        return "Chave do banco recusada: confira a chave em Perfil > Dados > Trocar o banco de dados.";
+    if (/invalid url|failed to parse url|no host/i.test(m))
+        return "Endereço do banco inválido: use o Project URL (https://xxxx.supabase.co) em Perfil > Dados > Trocar o banco de dados.";
     if (cod === "42501" || /row-level security|permission denied/i.test(m))
         return "Sem permissão no banco: rode o supabase.sql (cria as políticas de acesso).";
     if (cod === "NoSuchBucket" || /bucket not found/i.test(m))

@@ -3,7 +3,7 @@
    Não precisa mexer: ao publicar uma versão nova,
    o app se atualiza sozinho quando o aparelho tem internet.
 ========================================== */
-var VERSAO = "manutencao-v31";
+var VERSAO = "manutencao-v37";
 var CACHE_APP = VERSAO + "-app";
 var CACHE_LIVRE = VERSAO + "-externo";   // ícones, fontes e bibliotecas de CDN
 var CACHE_FOTOS = VERSAO + "-fotos";     // fotos do Supabase Storage
@@ -14,6 +14,8 @@ var ARQUIVOS = [
     "index.html",
     "style.css",
     "script.js",
+    "dev.js",
+    "licenca.js",
     "supabase.js",
     "pwa.js",
     "sw.js",

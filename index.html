@@ -28,7 +28,8 @@
     <div class="login-wrap">
 
         <div class="login-marca">
-            <div class="login-logo" id="loginLogo"><i class="fa-solid fa-screwdriver-wrench"></i></div>
+            <!-- 7 toques no logo abrem o Portão do DEV (pede o código) -->
+            <div class="login-logo" id="loginLogo" onclick="devToqueLogin()"><i class="fa-solid fa-screwdriver-wrench"></i></div>
             <h1 id="loginEmpresa">Controle de Manutenção</h1>
             <p>Ordens de serviço</p>
         </div>
@@ -40,6 +41,11 @@
                 <input type="search" id="loginBusca" placeholder="Buscar seu nome" autocomplete="off" oninput="renderLogin()">
             </div>
             <div class="login-lista" id="loginUsers"></div>
+
+            <!-- Só aparece com a equipe vazia (banco de um cliente novo) -->
+            <div class="login-primeiro" id="loginPrimeiro" style="display:none">
+                <button class="btn-sec cheio" onclick="primeiroAcesso()"><i class="fa-solid fa-user-shield"></i> Criar o primeiro líder</button>
+            </div>
         </div>
 
         <!-- Passo 2: senha -->
@@ -281,6 +287,9 @@
     <div class="form-card" id="rankCard" style="display:none"></div>
     <div class="form-card" id="conqCard" style="display:none"></div>
 
+    <!-- Licença do aplicativo (líder e DEV) -->
+    <div class="form-card" id="licCard" style="display:none"></div>
+
     <div class="form-card">
         <button class="btn-pri cheio" style="margin-top:0" onclick="abrirEditor(sessao)"><i class="fa-solid fa-user-pen"></i> Editar meu perfil</button>
     </div>
@@ -296,7 +305,38 @@
         <button class="menu-card" onclick="abrirRelatorios()"><span class="mc-ico"><i class="fa-solid fa-file-pdf"></i></span><span class="mc-tx"><b>Relatórios</b><small>Imprimir ou salvar em PDF</small></span><i class="fa-solid fa-chevron-right mc-seta"></i></button>
         <button class="menu-card" onclick="ir('p-empresa')"><span class="mc-ico"><i class="fa-solid fa-building"></i></span><span class="mc-tx"><b>Empresa</b><small id="mcEmpresa"></small></span><i class="fa-solid fa-chevron-right mc-seta"></i></button>
         <button class="menu-card" onclick="ir('p-setores')"><span class="mc-ico"><i class="fa-solid fa-location-dot"></i></span><span class="mc-tx"><b>Setores</b><small id="mcSetores"></small></span><i class="fa-solid fa-chevron-right mc-seta"></i></button>
-        <button class="menu-card" onclick="ir('p-dados')"><span class="mc-ico"><i class="fa-solid fa-database"></i></span><span class="mc-tx"><b>Dados e backup</b><small>Exportar backup ou limpar OS</small></span><i class="fa-solid fa-chevron-right mc-seta"></i></button>
+        <!-- "Dados e backup" agora é só do DEV (o líder não vê mais) -->
+        <button class="menu-card so-dev" onclick="ir('p-dados')"><span class="mc-ico"><i class="fa-solid fa-database"></i></span><span class="mc-tx"><b>Dados e backup</b><small>Banco, backup, limpeza e recomeço</small></span><i class="fa-solid fa-chevron-right mc-seta"></i></button>
+    </div>
+
+    <!-- SUPER MENU DO DEV (só aparece no perfil de quem entrou com o papel DEV;
+         o líder e o resto da equipe nunca veem) -->
+    <div class="menu-dev" id="menuDev" style="display:none">
+        <div class="menu-dev-tit"><i class="fa-solid fa-code"></i> Painel do DEV
+            <span class="dev-selo">acesso restrito</span></div>
+        <p class="dica" style="margin:0 0 10px">Tudo do líder e mais as ferramentas de desenvolvimento. Ninguém da equipe vê este painel.</p>
+
+        <div class="dev-secao">Do líder</div>
+        <div class="dev-grade">
+            <button class="menu-card" onclick="ir('p-equipe')"><span class="mc-ico"><i class="fa-solid fa-users-gear"></i></span><span class="mc-tx"><b>Equipe</b><small id="mcEquipeDev">—</small></span></button>
+            <button class="menu-card" onclick="ir('p-compras')"><span class="mc-ico"><i class="fa-solid fa-cart-shopping"></i></span><span class="mc-tx"><b>Compras</b><small class="mcCompras"></small></span></button>
+            <button class="menu-card" onclick="abrirRelatorios()"><span class="mc-ico"><i class="fa-solid fa-file-pdf"></i></span><span class="mc-tx"><b>Relatórios</b><small>PDF e impressão</small></span></button>
+            <button class="menu-card" onclick="ir('p-empresa')"><span class="mc-ico"><i class="fa-solid fa-building"></i></span><span class="mc-tx"><b>Empresa</b><small id="mcEmpresaDev">—</small></span></button>
+            <button class="menu-card" onclick="ir('p-setores')"><span class="mc-ico"><i class="fa-solid fa-location-dot"></i></span><span class="mc-tx"><b>Setores</b><small id="mcSetoresDev">—</small></span></button>
+        </div>
+
+        <div class="dev-secao">Só o DEV</div>
+        <div class="dev-grade">
+            <button class="menu-card" onclick="abrirDevLicencas()"><span class="mc-ico"><i class="fa-solid fa-id-card-clip"></i></span><span class="mc-tx"><b>Licença do cliente</b><small id="mcLicDev">Meses, código e bloqueio</small></span></button>
+            <button class="menu-card" onclick="abrirDevFerramentas()"><span class="mc-ico"><i class="fa-solid fa-screwdriver-wrench"></i></span><span class="mc-tx"><b>Ferramentas DEV</b><small>Banco, código, contas DEV</small></span></button>
+            <button class="menu-card" onclick="ir('p-dados')"><span class="mc-ico"><i class="fa-solid fa-database"></i></span><span class="mc-tx"><b>Dados e backup</b><small id="mcDadosDev">Banco, backup e recomeço</small></span></button>
+        </div>
+    </div>
+
+    <div class="form-card dev-envio" id="devEnvioCard" style="display:none">
+        <div class="form-titulo"><i class="fa-solid fa-share-nodes"></i> Escolher o banco deste cliente</div>
+        <p class="dica" style="margin:0 0 10px">Link de uso único que abre a tela de banco (só o DEV). Envie para o aparelho do cliente.</p>
+        <div id="devEnvioCorpo"></div>
     </div>
 
     <div class="menu-perfil so-compras">
@@ -408,20 +448,38 @@
 
 </section>
 
-<!-- ============ PERFIL > Dados ============ -->
+<!-- ============ PERFIL > Dados (SÓ DEV) ============ -->
 <section class="view view-sub" id="v-p-dados">
     <button class="voltar" onclick="ir('perfil')"><i class="fa-solid fa-arrow-left"></i> Voltar ao perfil</button>
-    <div class="form-card so-admin">
-        <div class="form-titulo"><i class="fa-solid fa-database"></i> Dados</div>
-        <button class="btn-sec cheio" onclick="exportar()"><i class="fa-solid fa-download"></i> Exportar backup (.json)</button>
-        <button class="btn-perigo cheio" onclick="limparTudo()"><i class="fa-solid fa-trash"></i> Apagar todas as OS</button>
-    </div>
 
-    <div class="form-card so-admin">
-        <div class="form-titulo"><i class="fa-solid fa-medal"></i> Conquistas e ranking</div>
-        <p class="dica" style="margin:0 0 4px">Zera conquistas, nível, pontos e os rankings semanal e mensal de todos os técnicos, para recomeçarem do zero. As OS não são apagadas.</p>
-        <p class="dica" id="zeroInfo" style="margin:0 0 12px"></p>
-        <button class="btn-perigo cheio" onclick="zerarConquistas()"><i class="fa-solid fa-rotate-left"></i> Zerar conquistas e ranking</button>
+    <div class="so-dev">
+        <div class="dev-banner"><i class="fa-solid fa-code"></i> Esta tela é do <b>DEV</b>. O líder não vê estas opções.</div>
+
+        <div class="form-card">
+            <div class="form-titulo"><i class="fa-solid fa-right-left"></i> Trocar o banco de dados</div>
+            <p class="dica" id="bancoAtual" style="margin:0 0 12px">—</p>
+            <p class="dica" style="margin:0 0 10px">A troca vale <b>só para este aparelho</b>. Depois de conectar o banco novo, faça o recomeço logo abaixo.</p>
+            <button class="btn-pri cheio" onclick="abrirTrocarBanco()"><i class="fa-solid fa-link"></i> Informar o banco agora</button>
+        </div>
+
+        <div class="form-card">
+            <div class="form-titulo"><i class="fa-solid fa-users-rectangle"></i> Recomeçar com outro cliente</div>
+            <p class="dica" style="margin:0 0 12px">Use <b>uma vez</b>, depois de escolher o banco novo acima. Apaga as OS, a equipe, os avisos, o estoque e o calendário <b>deste aparelho</b>. O banco antigo não é afetado. <b>A conta DEV também é apagada</b>: para ter acesso de novo, use o Portão do DEV (7 toques no logo do login + código).</p>
+            <button class="btn-perigo cheio" onclick="recomecarCliente()"><i class="fa-solid fa-eraser"></i> Recomeçar com outro cliente</button>
+        </div>
+
+        <div class="form-card">
+            <div class="form-titulo"><i class="fa-solid fa-database"></i> Dados e backup</div>
+            <button class="btn-sec cheio" onclick="exportar()"><i class="fa-solid fa-download"></i> Exportar backup (.json)</button>
+            <button class="btn-perigo cheio" onclick="limparTudo()"><i class="fa-solid fa-trash"></i> Apagar todas as OS</button>
+        </div>
+
+        <div class="form-card">
+            <div class="form-titulo"><i class="fa-solid fa-medal"></i> Conquistas e ranking</div>
+            <p class="dica" style="margin:0 0 4px">Zera conquistas, nível, pontos e os rankings semanal e mensal de todos os técnicos, para recomeçarem do zero. As OS não são apagadas.</p>
+            <p class="dica" id="zeroInfo" style="margin:0 0 12px"></p>
+            <button class="btn-perigo cheio" onclick="zerarConquistas()"><i class="fa-solid fa-rotate-left"></i> Zerar conquistas e ranking</button>
+        </div>
     </div>
 
     <div class="form-card">
@@ -433,6 +491,9 @@
 </section>
 
 </main>
+
+<!-- ============ BLOQUEIO POR LICENÇA (cobre o app quando vence) ============ -->
+<div class="lic-bloqueio" id="licBloqueio"></div>
 
 <!-- ============ FOLHA INFERIOR (OS, evento, avisos, perfil) ============ -->
 <div class="overlay" id="overlay" onclick="fecharOS()"></div>
@@ -452,6 +513,18 @@
 <input type="file" id="fileEstFoto" accept="image/*" style="display:none">
 
 <div class="toast" id="toast"></div>
+
+<!-- ============ JANELA DE ATUALIZAÇÃO (quando o app está desatualizado) ============ -->
+<div class="upd" id="upd" onclick="if(event.target===this)pwaFecharAviso()">
+    <div class="upd-card">
+        <div class="upd-ico"><i class="fa-solid fa-cloud-arrow-down"></i></div>
+        <h2>Atualização do aplicativo</h2>
+        <p class="upd-txt" id="updTxt"></p>
+        <p class="upd-dica" id="updDica"></p>
+        <button class="btn-pri cheio" id="updBtn" onclick="pwaAtualizarAgora()"><i class="fa-solid fa-download"></i> Baixar atualização</button>
+        <button class="upd-depois" onclick="pwaFecharAviso()">Agora não</button>
+    </div>
+</div>
 
 <!-- ============ MENU INFERIOR ============ -->
 <nav class="bottom-nav" id="nav">
@@ -496,6 +569,8 @@
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="supabase.js"></script>
 <script src="script.js"></script>
+<script src="dev.js"></script>
+<script src="licenca.js"></script>
 <script src="pwa.js"></script>
 </body>
 </html>

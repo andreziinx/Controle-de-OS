@@ -72,6 +72,7 @@ window.addEventListener("appinstalled", function () {
 ========================================== */
 var pwaVersaoServidor = "";     // versão que está publicada no site
 var pwaVersaoRodando = "";      // versão com que este app abriu
+var pwaAvisoAdiado = "";        // versão que o técnico tocou em "Agora não"
 
 // Lê a versão publicada (sw.js é um arquivo pequeno e sempre vem da rede)
 function pwaConferirVersao() {
@@ -82,9 +83,20 @@ function pwaConferirVersao() {
             pwaVersaoServidor = m ? m[1] : "";
             if (pwaVersaoRodando) pwaGravarVersaoLida(true);
             pwaRenderAvisoVersao();
+            pwaRenderMenuStatus();
             return pwaVersaoServidor;
         })
         .catch(function () { return ""; });
+}
+
+// Confere agora e, se a internet falhar, tenta mais duas vezes
+function pwaVerificarAtualizacao() {
+    pwaConferirVersao().then(function (v) {
+        if (v) return;
+        setTimeout(pwaConferirVersao, 15000);
+        setTimeout(pwaConferirVersao, 60000);
+    });
+    if (pwaRegistro) { try { pwaRegistro.update(); } catch (e) {} }
 }
 
 function pwaVersaoDiferente() {
@@ -103,21 +115,75 @@ function pwaVersaoLida() {
     try { return localStorage.getItem("mc_versao_lida") || ""; } catch (e) { return ""; }
 }
 
-// Faixa no topo do app, só quando existe versão nova por instalar
+// Por que o app pode estar em outra versão: o service worker não está no comando
+// (acontece em navegador que não aceita, ao abrir como arquivo ou na 1ª visita)
+function pwaSemServiceWorker() {
+    return !("serviceWorker" in navigator) || !navigator.serviceWorker.controller;
+}
+
+// Texto da janela, explicando o que fazer em cada situação
+function pwaPreencherJanela() {
+    var txt = document.getElementById("updTxt");
+    var dica = document.getElementById("updDica");
+    if (!txt || !dica) return;
+
+    txt.innerHTML = "Saiu uma versão nova do aplicativo" +
+        (pwaVersaoServidor ? " (<b>" + pwaVersaoServidor.replace(/^manutencao-/, "") + "</b>)" : "") +
+        ". Baixando a atualização você recebe as correções e melhorias mais recentes.";
+
+    if (!("serviceWorker" in navigator)) {
+        dica.textContent = "Este navegador não guarda o app para uso offline. Toque em Baixar atualização para carregar a versão nova.";
+    } else if (pwaSemServiceWorker()) {
+        dica.textContent = "Toque em Baixar atualização. A página fecha e abre de novo com a versão nova. " +
+            "Se nada mudar, feche o app e abra outra vez.";
+    } else {
+        dica.textContent = "Toque em Baixar atualização. O app fecha e abre de novo sozinho, em alguns segundos. " +
+            "As OS e fotos salvas neste aparelho continuam salvas.";
+    }
+}
+
+// Faixa fina no topo do app, só quando existe versão nova por instalar
 function pwaRenderAvisoVersao() {
     var box = document.getElementById("avisoVersao");
-    if (!box) return;
-    if (!pwaVersaoDiferente()) { box.style.display = "none"; box.innerHTML = ""; return; }
-    box.style.display = "";
-    box.innerHTML =
-        '<i class="fa-solid fa-cloud-arrow-down" style="margin-top:2px"></i>' +
-        '<div><b>Atualização disponível</b><small>Toque em atualizar para receber as melhorias mais recentes.</small></div>' +
-        '<button class="btn-pri" onclick="pwaAtualizarAgora()">Atualizar</button>';
+    if (box) {
+        if (!pwaVersaoDiferente()) { box.style.display = "none"; box.innerHTML = ""; }
+        else {
+            box.style.display = "";
+            box.innerHTML =
+                '<i class="fa-solid fa-cloud-arrow-down" style="margin-top:2px"></i>' +
+                '<div><b>Atualização disponível</b><small>Toque em atualizar para receber as melhorias mais recentes.</small></div>' +
+                '<button class="btn-pri" onclick="pwaAbrirAviso()">Atualizar</button>';
+        }
+    }
+    // A janela grande só aparece na abertura do app (ou pelo Perfil), para não
+    // atrapalhar quem está digitando uma OS. Se ela está aberta e o app já se
+    // atualizou, fecha sozinha.
+    var janela = document.getElementById("upd");
+    if (janela && janela.classList.contains("on") && !pwaVersaoDiferente()) pwaFecharAviso();
+    // Se acabou de descobrir que há versão nova, oferece a janela na hora
+    setTimeout(pwaMostrarSeDesatualizado, 700);
+}
+
+// Mostra a janela "Atualização do aplicativo"
+function pwaAbrirAviso() {
+    if (!pwaVersaoDiferente()) return;
+    var janela = document.getElementById("upd");
+    if (!janela) return;
+    pwaPreencherJanela();
+    janela.classList.add("on");
+}
+
+function pwaFecharAviso() {
+    var janela = document.getElementById("upd");
+    if (!janela) return;
+    janela.classList.remove("on");
+    if (pwaVersaoDiferente()) pwaAvisoAdiado = pwaVersaoServidor;   // só lembra nesta abertura
 }
 
 // Botão Atualizar: limpa o cache do app e recarrega
 function pwaAtualizarAgora() {
     pwaVersaoServidor = "";     // marca a versão nova como lida depois de atualizar
+    pwaFecharAviso();
     function recarregar() {
         try { localStorage.setItem("mc_versao_lida", "atualizando"); } catch (e) {}
         location.replace(location.pathname + "?v=" + Date.now());
@@ -230,14 +296,12 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     window.addEventListener("load", function () {
         navigator.serviceWorker.register("sw.js").then(function (reg) {
             pwaRegistro = reg;
-            // Pergunta ao servidor se saiu versão nova (a cada 15 min e ao abrir)
-            pwaConferirVersao();
-            setInterval(function () {
-                try { reg.update(); } catch (e) {}
-                pwaConferirVersao();
-            }, 15 * 60 * 1000);
+            // Pergunta ao servidor se saiu versão nova (ao abrir, a cada 15 min e
+            // quando o app volta para a tela)
+            pwaVerificarAtualizacao();
+            setInterval(pwaVerificarAtualizacao, 15 * 60 * 1000);
         }).catch(function () {
-            pwaConferirVersao();
+            pwaVerificarAtualizacao();
         });
     });
 
@@ -276,4 +340,52 @@ if ("serviceWorker" in navigator) {
 
 pwaRender();
 pwaRenderAvisoVersao();
+pwaRenderMenuStatus();
+
+/* ==========================================
+   ABERTURA DO APP: confere a versão publicada e, se estiver desatualizado,
+   abre a janela "Atualização do aplicativo" (uma vez por abertura).
+   - Não abre dentro do login com a tela de senha aberta nem em "Nova OS",
+     para não atrapalhar quem está digitando.
+   - Se o técnico tocar em "Agora não", só volta a perguntar na próxima abertura.
+   - Sem internet, não faz nada (o app segue com a versão que está no aparelho).
+========================================= */
+function pwaChecarAoAbrir() {
+    if (!navigator.onLine) return;
+    pwaVerificarAtualizacao();
+    [4000, 12000, 30000].forEach(function (ms) {
+        setTimeout(function () {
+            if (!navigator.onLine || pwaAvisoAdiado || pwaVersaoDiferente()) return;
+            pwaConferirVersao();
+        }, ms);
+    });
+}
+
+function pwaMostrarSeDesatualizado() {
+    if (!pwaVersaoDiferente() || pwaAvisoAdiado) return;
+    var login = document.getElementById("login");
+    var pin = document.getElementById("loginPin");
+    if (login && login.classList.contains("on") && pin && pin.style.display !== "none") return;   // digitando a senha
+    if (viewAtual === "nova") return;                                                            // digitando uma OS
+    pwaAbrirAviso();
+}
+
+if (navigator.onLine) {
+    window.addEventListener("load", function () { setTimeout(pwaChecarAoAbrir, 1200); });
+} else {
+    window.addEventListener("online", pwaChecarAoAbrir);
+}
+
+// Quando o app volta para a tela (celular desbloqueado / troca de aba)
+// Usa onvisibilitychange em vez de addEventListener: se o arquivo for carregado
+// duas vezes, não fica com dois ouvintes nem estoura erro.
+document.onvisibilitychange = function () {
+    if (document.visibilityState !== "visible") return;
+    if (!navigator.onLine) return;
+    pwaVerificarAtualizacao();
+    setTimeout(pwaMostrarSeDesatualizado, 1200);
+};
+
+// Ao ficar concluída a conferência (pwaConferirVersao chama esta função),
+// a própria pwaRenderAvisoVersao já oferece a janela.
 

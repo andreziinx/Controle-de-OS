@@ -72,7 +72,7 @@ Roda como site/PWA instalável e sincroniza pelo Supabase.
 - Em telas estreitas o topo fica apertado: o `.topo-textos` tem `flex:1` e espremia
   os botões. Por isso nada de ícone extra no meio — só o sino (42x42) e o avatar.
 - Ao publicar mudanças em `supabase.js` (ou em qualquer arquivo em cache), subir
-  `VERSAO` no `sw.js` (atual: v20), senão o app instalado continua com o arquivo antigo.
+  `VERSAO` no `sw.js` (atual: v31), senão o app instalado continua com o arquivo antigo.
 
 ## Estado do banco (conferido)
 
@@ -84,12 +84,9 @@ Roda como site/PWA instalável e sincroniza pelo Supabase.
 
 ## Observações conhecidas
 
-- A pasta `icons/` não existe ainda; o manifest e o service worker apontam para
-  `icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`,
-  `apple-touch-icon.png` e `favicon-32.png`. Sem esses arquivos, o app instala
-  com ícone genérico (o app funciona normalmente).
-- `supabase.backup-*.js` é a cópia do `supabase.js` anterior à revisão da conexão.
-  Pode apagar quando estiver tudo validado em produção.
+- A pasta `icons/` **existe** e já tem `icon-192.png`, `icon-512.png`,
+  `icon-maskable-512.png`, `apple-touch-icon.png` e `favicon-32.png` (o app instala
+  com o ícone certo).
 
 ## Compartilhar OS
 
@@ -150,6 +147,73 @@ Roda como site/PWA instalável e sincroniza pelo Supabase.
 - **Tela de carregamento travada**: `sbCarregar` desiste da espera em 9 s e abre com
   os dados do aparelho (`sbLento`; se a leitura terminar depois, atualiza a tela).
   `iniciarApp(r)` no `script.js` concentra a abertura e tem plano B em caso de erro.
-- `sw.js` está na **v21**. Cópias de segurança: `script.backup-20261111-1709.js` e
-  `supabase.backup-20261111-1709.js`.
+- `sw.js` está na **v31** (v30 → v31: no perfil do colega só aparecem as conquistas ganhas,
+  sem progresso e sem "Próximos objetivos"; o nível das conquistas virou selo `conq-selo-nivel`).
+  Antes: v29 → v30 (perfil do colega com foto e nível); v28 → v29 (barra de EXP e nível
+  do perfil); v27 → v28 (Ranking do mês com meses passados); v26 → v27 (Acesso no perfil).
+  Cópias antigas (`script.backup-*.js`, `supabase.backup-*.js`) foram apagadas da pasta;
+  guardadas fora do projeto em `Desktop\Backup-Controle-de-OS`.
+
+## Perfil do colega (toque no nome/ranking)
+
+- `abrirConquistas(id)` (toque no ranking, no pódio ou em "Ver todas as conquistas")
+  abre uma folha com: **foto** (`avatarHTML` com a classe `perfil-aberto-av`; sem foto
+  mostra a inicial), nome, função, **selo "Nível N"**, a **barra de EXP** do perfil
+  (`expDe`), os 3 números, o selo do nível de conquistas e **só as conquistas já
+  ganhas** (agrupadas por categoria; categoria sem conquista não aparece).
+- **Não mostrar progresso** nessa folha: nada de "12 de 25", barra de conquista nem
+  "Próximos objetivos" (aquele progresso fica só no próprio perfil do técnico).
+- Só abre para `papel === "tecnico"` (líder e compras não têm conquistas/EXP).
+- Classes CSS: `.perfil-aberto`, `.perfil-nivel-badge`, `.perfil-exp` e `.conq-selo-nivel`.
+
+
+## Nível do perfil (barra de EXP)
+
+- **Não confundir**: `conqNivel`/`CONQ_NIVEIS` é o nível das CONQUISTAS (soma dos XP
+  das conquistas, nomes "Aprendiz...Imortal", com teto). O nível do PERFIL é outro:
+  `nivelExp`/`expDe`, sem teto, mostrado no cartão `#expCard` do Perfil.
+- EXP por OS finalizada (`expOS`): 10 + 4 no prazo + 3 fotos antes/depois + 2 relatório
+  (designada) = 10 a 19. `expTotal(tecId)` soma `osDoTec` (ignora OS com `zerada`).
+- Escala (`expDoNivel`): `EXP_BASE = 100` e `EXP_FATOR = 1.45` → 100, 145, 210, 305,
+  442, 641, 929, 1.348... O nível não tem limite. Com ~140 EXP/mês: nível 5 em ~9
+  meses, nível 10 em ~5 anos, nível 15 em décadas (bem "hard" de propósito).
+- `renderExpCard()` só aparece para `papel === "tecnico"` (líder e compras não têm).
+  Chamado em `renderPerfil()`.
+- `avisarSubiuNivel(tecId, nivelAntes, xpAntes)` abre o modal `#expModal` na tela do
+  próprio técnico quando `finalizarOS` faz o nível subir (usa `confeteHTML`).
+- "Zerar conquistas e ranking" (`zerarConquistas`) também zera a EXP, porque usa
+  `o.zerada` nas OS antigas.
+- O cartão de conquistas agora escreve "Conquistas: nível N" para não confundir com o
+  nível do perfil.
+
+
+## Ranking do mês (meses passados)
+
+- Aba **Mês** do ranking (`renderRanking`): setas ← → e uma lista (`rank-mes-nav`)
+  para escolher o mês. `rankMes` guarda a escolha ("" = mês atual); `setRankMes(ym)`
+  valida e bloqueia mês futuro; `rankMesSel()` cai no mês atual se a escolha for
+  inválida. `todosOsMeses()` monta a lista do mês atual até o mês mais antigo com OS
+  finalizada (máx. 120). `mesAdd(ym, n)` anda meses; `mesValid` confere "AAAA-MM".
+- Faixa `rank-campeao`: `vencedoresMes(mes)` mostra o campeão do mês escolhido
+  (empate em pontos e OS divide o título); no mês atual mostra "(até agora)".
+- As conquistas "Técnico do mês"/"Tricampeão" continuam usando só meses fechados.
+- Para testar sem senha: o `script.js` tenta registrar eventos em elementos que só
+  existem no `index.html` (linha do `$("fTitulo").addEventListener`). Se rodar fora do
+  `index.html`, rode o teste num `<script>` extra no fim do body, com `$`, `esc`,
+  `toast`, `avatarHTML`, `abrirConquistas` e `statsTec` definidos antes do `script.js`.
+
+
+## Acesso dos membros (troca pelo líder)
+
+- No editor de perfil (`abrirEditor`), quando quem abre é líder e **não** é o próprio
+  perfil, aparece o campo **Acesso** (`edPapel`, só no editor) com as mesmas opções do
+  cadastro (`PAPEIS`/`opcoesPapel`): Técnico, Compras ou Líder.
+- `salvarEditor` grava `u.papel`; se a função da pessoa era a padrão do papel antigo
+  (`funcaoPadraoDe`), ela acompanha o novo papel; se era personalizada, é mantida.
+- `acessoMudou(u, antes, depois)`: avisa no sino a pessoa afetada e os outros líderes.
+- **Nunca deixar a equipe sem líder**: trocar o acesso do único líder ou removê-lo é
+  bloqueado com aviso (`salvarEditor` e `removerTecnico`).
+- No cadastro de novo membro (`index.html`, `#eqPapel`) as opções continuam escritas
+  direto no HTML.
+
 

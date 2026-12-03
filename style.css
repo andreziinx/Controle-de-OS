@@ -2770,10 +2770,108 @@ body.folha-aberta{ overflow:hidden; }
 }
 .rank-abas button.on{ background:#fff; color:var(--azul); box-shadow:0 2px 6px rgba(0,0,0,.12); }
 
+/* Ranking do mês: setas e lista para escolher meses passados */
+.rank-mes-nav{ display:flex; align-items:center; gap:6px; margin:0 0 10px; }
+.rank-mes-nav button{
+    width:36px; height:36px; flex:0 0 auto; border:0; border-radius:10px;
+    background:#E8EEF5; color:var(--azul); font-size:13px; cursor:pointer;
+}
+.rank-mes-nav button:disabled{ opacity:.35; cursor:default; }
+.rank-mes-nav select{
+    flex:1; min-width:0; padding:8px 10px; border:1px solid #D5DEE8; border-radius:10px;
+    background:#fff; font:inherit; font-size:13.5px; font-weight:bold; color:var(--azul); cursor:pointer;
+}
+.rank-campeao{
+    display:flex; align-items:center; gap:8px; margin:0 0 12px; padding:10px 12px;
+    border-radius:12px; background:#FFF7E0; color:#7A5B00; font-size:13px; line-height:1.35;
+}
+
 /* Faixa de parabéns: sobe até a área do cabeçalho (como o cartão de resumo) e não fica mais por baixo dele */
 #festaBox:not(:empty){ position:relative; z-index:2; margin-top:-55px; }
 #festaBox .festa{ margin-top:0; }
 #festaBox:not(:empty) + .resumo{ margin-top:14px; }
+
+/* ==========================================
+   BARRA DE EXP DO PERFIL (nível)
+   ========================================== */
+#expCard.form-card{ margin:0 18px 14px; padding:14px; }
+
+.exp-topo{ display:flex; align-items:center; gap:10px; }
+
+.exp-nivel{
+    flex:0 0 auto; width:56px; height:56px; border-radius:16px;
+    background:linear-gradient(135deg,#1E88E5,#0D47A1);
+    color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    box-shadow:0 4px 10px rgba(21,101,192,.35);
+}
+.exp-nivel small{ font-size:9px; letter-spacing:.6px; text-transform:uppercase; opacity:.9; line-height:1; }
+.exp-nivel b{ font-size:22px; line-height:1.1; }
+
+.exp-tx{ flex:1; min-width:0; }
+.exp-titulo{ font-weight:bold; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.exp-sub{ font-size:12px; color:var(--cinza); margin-top:2px; }
+
+.exp-total{ flex:0 0 auto; text-align:right; }
+.exp-total b{ display:block; font-size:15px; color:var(--azul); line-height:1.1; }
+.exp-total small{ font-size:10.5px; color:var(--cinza); }
+
+.exp-barra{
+    position:relative; height:14px; margin:12px 0 8px; border-radius:99px;
+    background:#E3EAF3; overflow:hidden;
+}
+.exp-barra i{
+    display:block; height:100%; border-radius:99px;
+    background:linear-gradient(90deg,#42A5F5,#7E57C2);
+    transition:width .5s ease;
+}
+.exp-barra span{
+    position:absolute; right:8px; top:0; height:100%; display:flex; align-items:center;
+    font-size:10px; font-weight:bold; color:#37474F;
+}
+
+.exp-rodape{ font-size:11.5px; color:var(--cinza); line-height:1.35; }
+.exp-rodape b{ color:var(--azul); }
+
+/* Foto e nível do membro ao abrir o perfil dele */
+.perfil-aberto{ display:flex; align-items:center; gap:12px; margin:6px 0 12px; }
+
+.perfil-aberto-av{
+    flex:0 0 auto; width:68px; height:68px; border-radius:50%;
+    background:linear-gradient(135deg,var(--azul),var(--azul-escuro));
+    color:#fff; font-size:26px; font-weight:bold;
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 0 0 3px #fff, 0 0 0 5px #BBDEFB;
+}
+
+.perfil-aberto-tx{ flex:1; min-width:0; }
+.perfil-aberto-tx h2{ margin:0 0 2px; font-size:19px; line-height:1.2; }
+.perfil-aberto-tx small{ display:block; font-size:12.5px; color:var(--cinza); }
+
+.perfil-nivel-badge{
+    display:inline-flex; align-items:center; gap:5px; margin-top:6px;
+    padding:3px 10px; border-radius:99px;
+    background:linear-gradient(135deg,#42A5F5,#7E57C2); color:#fff;
+    font-size:11.5px; font-weight:bold; letter-spacing:.2px;
+}
+.perfil-nivel-badge i{ font-size:10px; }
+
+.perfil-exp{
+    margin:0 0 12px; padding:10px 12px; border-radius:14px;
+    background:linear-gradient(135deg,#E8F0FE,#F3E5F5);
+}
+.perfil-exp-topo{ display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.perfil-exp-topo b{ font-size:14px; }
+.perfil-exp-topo small{ font-size:11.5px; font-weight:bold; color:var(--cinza); }
+.perfil-exp > small{ display:block; margin-top:6px; font-size:11.5px; color:var(--cinza); }
+.perfil-exp .exp-barra{ margin:8px 0 0; height:12px; }
+
+/* Selo do nível das conquistas (sem barra, no perfil do colega) */
+.conq-selo-nivel{
+    display:inline-flex; align-items:center; gap:6px; margin:0 0 12px;
+    padding:5px 12px; border-radius:99px; background:#F1F5F9;
+    border:1px solid #E2E8F0; color:#455A64; font-size:12px; font-weight:bold;
+}
+.conq-selo-nivel i{ color:#F9A825; }
 
 /* Ranking: perda de pontos por atraso */
 .rk-pen{ color:#D32F2F; font-weight:bold; }

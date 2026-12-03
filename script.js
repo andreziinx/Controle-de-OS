@@ -1566,6 +1566,7 @@ function renderPerfil() {
     $("perfilTel").textContent = u.tel ? "📞 " + u.tel : "";
     renderRanking();
     renderConqCard();
+    renderExpCard();
 
     // Cada número é um atalho para a lista correspondente
     function st(n, rot, acao, ic) {
@@ -1604,6 +1605,22 @@ function renderPerfil() {
 }
 
 /* ----- Editor de perfil (próprio ou, para o líder, de um técnico) ----- */
+var PAPEIS = [
+    ["tecnico", "Técnico de manutenção"],
+    ["compras", "Compras (compradora)"],
+    ["admin", "Líder (acesso total)"]
+];
+
+function opcoesPapel(papel) {
+    return PAPEIS.map(function (p) {
+        return '<option value="' + p[0] + '"' + (papel === p[0] ? " selected" : "") + '>' + p[1] + '</option>';
+    }).join("");
+}
+
+function funcaoPadraoDe(papel) {
+    return papel === "admin" ? "Líder de Manutenção" : (papel === "compras" ? "Compras" : "Técnico de Manutenção");
+}
+
 function abrirEditor(id) {
     var u = userPorId(id);
     if (!u) return;
@@ -1624,6 +1641,9 @@ function abrirEditor(id) {
         '<label class="campo"><span>Função</span><input type="text" id="edFuncao" maxlength="40" placeholder="Ex: Eletricista" value="' + esc(u.funcao) + '"></label>' +
         '<label class="campo"><span>Telefone</span><input type="tel" id="edTel" maxlength="20" placeholder="(11) 99999-9999" value="' + esc(u.tel) + '"></label>' +
         '<label class="campo"><span>Data de nascimento <small class="opc">(opcional · a equipe é avisada no aniversário)</small></span><input type="date" id="edNasc" value="' + esc(u.nasc || "") + '"></label>' +
+        (ehAdmin() && id !== sessao
+            ? '<label class="campo"><span>Acesso</span><select id="edPapel">' + opcoesPapel(u.papel) + '</select></label>'
+            : "") +
         '<label class="campo"><span>Nova senha (4 números) — opcional</span><input type="password" id="edPin" inputmode="numeric" maxlength="4" placeholder="••••"></label>' +
         '<div class="sheet-acoes">' +
             '<button class="btn-sec" onclick="fecharOS()">Cancelar</button>' +
@@ -1748,10 +1768,30 @@ function salvarEditor() {
     if (pin && !/^\d{4}$/.test(pin)) { toast("A senha deve ter 4 números"); return; }
 
     u.nome = nome;
-    u.funcao = $("edFuncao").value.trim() || (u.papel === "admin" ? "Líder de Manutenção" : (u.papel === "compras" ? "Compras" : "Técnico de Manutenção"));
     u.tel = $("edTel").value.trim();
     u.nasc = $("edNasc").value || "";
     u.foto = edFoto;
+
+    // Acesso (só o líder troca o de outra pessoa)
+    var papelAntigo = u.papel || "tecnico";
+    var selPapel = $("edPapel");
+    if (selPapel) {
+        var novoPapel = selPapel.value;
+        if (PAPEIS.map(function (p) { return p[0]; }).indexOf(novoPapel) === -1) novoPapel = papelAntigo;
+        if (novoPapel !== papelAntigo) {
+            var lideres = usuarios.filter(function (x) { return x.papel === "admin"; });
+            if (papelAntigo === "admin" && lideres.length <= 1) {
+                toast("A equipe ficaria sem líder. Coloque outro líder antes de trocar este acesso.");
+                return;
+            }
+            u.papel = novoPapel;
+            // função antiga era o padrão do papel anterior? então acompanha o novo papel
+            if (!u.funcao || u.funcao === funcaoPadraoDe(papelAntigo)) u.funcao = funcaoPadraoDe(novoPapel);
+            acessoMudou(u, papelAntigo, novoPapel);
+        }
+    }
+
+    u.funcao = $("edFuncao").value.trim() || funcaoPadraoDe(u.papel || "tecnico");
     if (pin) u.pin = pin;
 
     salvar();
@@ -1761,6 +1801,23 @@ function salvarEditor() {
 }
 
 /* ----- Equipe (líder) ----- */
+// Quando o líder troca o acesso de alguém: avisa a pessoa e os outros líderes
+function acessoMudou(u, antes, depois) {
+    var rotulo = function (p) {
+        return p === "admin" ? "Líder" : (p === "compras" ? "Compras" : "Técnico");
+    };
+    var txt = "Seu acesso mudou de " + rotulo(antes) + " para " + rotulo(depois);
+    avisos.push({ id: Date.now() + "_ac" + u.id, para: u.id, em: Date.now(), tipo: "av",
+                  t: txt, s: "Feito por " + nomeDe(sessao) });
+    usuarios.forEach(function (l) {
+        if (l.papel !== "admin" || l.id === sessao || l.id === u.id) return;
+        avisos.push({ id: Date.now() + "_acl" + l.id, para: l.id, em: Date.now(), tipo: "av",
+                      t: nomeDe(sessao) + " mudou o acesso de " + u.nome + " para " + rotulo(depois),
+                      s: "Antes: " + rotulo(antes) });
+    });
+    toast(u.nome + " agora é " + rotulo(depois) + " ✔");
+}
+
 function renderEquipe() {
     var t = usuarios.filter(function (u) { return u.id !== sessao; });
     $("listaEquipe").innerHTML = t.length ? t.map(function (u) {
@@ -1793,6 +1850,11 @@ function addTecnico() {
 
 function removerTecnico(id) {
     if (id === sessao) { toast("Você não pode remover o seu próprio acesso"); return; }
+    var alvo = userPorId(id);
+    if (alvo && alvo.papel === "admin" && usuarios.filter(function (u) { return u.papel === "admin"; }).length <= 1) {
+        toast("A equipe ficaria sem líder. Coloque outro líder antes de remover este acesso.");
+        return;
+    }
     var abertas = ordens.filter(function (o) { return o.tecId === id && o.status !== "final"; }).length;
     if (abertas) { toast("Reatribua as " + abertas + " OS abertas dele antes de remover"); return; }
     pedirConfirmacao({
@@ -1884,7 +1946,7 @@ function zerarConquistas() {
     if (!ehAdmin()) return;
     pedirConfirmacao({
         ic: "fa-rotate-left", titulo: "Zerar conquistas e ranking?", sim: "Sim, continuar",
-        texto: 'Vai zerar <b>as conquistas, o nível, os pontos e o ranking (semanal e mensal)</b> de <b>todos os técnicos</b>. ' +
+        texto: 'Vai zerar <b>as conquistas, as barras de EXP e nível do perfil, os pontos e o ranking (semanal e mensal)</b> de <b>todos os técnicos</b>. ' +
                'As ordens de serviço continuam salvas. Essa ação não pode ser desfeita.'
     }, function () {
         pedirConfirmacao({
@@ -3210,6 +3272,8 @@ function finalizarOS(id) {
     if (falta) { toast(falta); return; }
     var rel = $("sRel");
     if (rel) o.rel = rel.value;
+    var xpAntes = expTotal(o.tecId);      // para avisar se subiu de nível
+    var nvAntes = nivelExp(xpAntes).nivel;
     o.status = "final";
     if (!o.concluida) o.concluida = hoje();
     if (!o.concluidaHora) o.concluidaHora = horaAgora();
@@ -3219,6 +3283,7 @@ function finalizarOS(id) {
     abrirOS(id);
     renderTudo();
     toast("OS finalizada ✔");
+    avisarSubiuNivel(o.tecId, nvAntes, xpAntes);
 }
 
 /* ==========================================
@@ -3421,24 +3486,104 @@ function vencedoresSemana(ini) {
     return rk.filter(function (x) { return x.pts === topo.pts && x.n === topo.n; });
 }
 
+// Vencedores do mês: quem empatar em pontos e em OS com o 1º divide o título
+function vencedoresMes(mes) {
+    var rk = rankingMes(mes), topo = rk[0];
+    if (!topo || topo.pts <= 0) return [];
+    return rk.filter(function (x) { return x.pts === topo.pts && x.n === topo.n; });
+}
+
+function mesValido(ym) {
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(ym || "");
+}
+function mesAdd(ym, n) {   // anda n meses a partir de "AAAA-MM"
+    var a = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) - 1 + n;
+    var d = new Date(a, m, 1);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+}
+// Situação do mês escolhido: "atual", "passado" ou "futuro"
+function situacaoMes(ym) {
+    var at = mesAtual();
+    return ym === at ? "atual" : (ym < at ? "passado" : "futuro");
+}
+
 var rankModo = "semana";
+var rankMes = "";          // mês escolhido no ranking do mês ("" = mês atual)
 function setRankModo(m) { rankModo = m; renderRanking(); }
+function rankMesAtual() {
+    return mesAtual();
+}
+function rankMesSel() {
+    return mesValido(rankMes) ? rankMes : mesAtual();
+}
+function rankMudarMes(n) {
+    var ym = mesAdd(rankMesSel(), n);
+    if (ym > mesAtual()) return;          // não existe mês futuro
+    rankMes = ym;
+    renderRanking();
+}
+function setRankMes(ym) {
+    if (!mesValido(ym) || ym > mesAtual()) return;
+    rankMes = ym;
+    renderRanking();
+}
+
+// Lista de meses para escolher (do mais antigo com OS até o mês atual)
+function mesesComOS() {
+    var mapa = {};
+    ordens.forEach(function (o) {
+        if (o.status !== "final" || !o.concluida || o.zerada) return;
+        var m = mesDe(o.concluida);
+        if (mesValido(m)) mapa[m] = true;
+    });
+    return Object.keys(mapa).sort();
+}
+function todosOsMeses() {
+    var at = mesAtual(), lista = [], m = at;
+    var antigos = mesesComOS();
+    var limite = antigos.length && antigos[0] < at ? antigos[0] : at;
+    var guarda = 0;
+    while (m >= limite && guarda < 120) { lista.push(m); m = mesAdd(m, -1); guarda++; }
+    return lista;
+}
 
 function renderRanking() {
     var box = $("rankCard");
     if (!box) return;
     var sem = rankModo !== "mes";
     var ini = semanaIni(hoje());
-    var r = sem ? rankingSemana(ini) : rankingMes(mesAtual());
+    var mesSel = rankMesSel();
+    var r = sem ? rankingSemana(ini) : rankingMes(mesSel);
     if (!r.length) { box.style.display = "none"; return; }
     box.style.display = "";
     var medalhas = ["🥇", "🥈", "🥉"];
     var com = r.filter(function (x) { return x.pts > 0; });
     var h = '<div class="form-titulo"><i class="fa-solid fa-trophy"></i> ' +
         (sem ? 'Ranking da semana <small class="conq-cont">' + fmtData(ini).slice(0, 5) + ' a ' + fmtData(addDias(ini, 6)).slice(0, 5) + '</small>'
-             : 'Ranking de ' + nomeMes(mesAtual())) + '</div>' +
+             : 'Ranking de ' + nomeMes(mesSel) + (mesSel !== mesAtual() ? ' de ' + mesSel.slice(0, 4) : '')) + '</div>' +
         '<div class="rank-abas"><button type="button" class="' + (sem ? "on" : "") + '" onclick="setRankModo(\'semana\')">Semana</button>' +
         '<button type="button" class="' + (sem ? "" : "on") + '" onclick="setRankModo(\'mes\')">Mês</button></div>';
+
+    if (!sem) {
+        var ehAtual = mesSel === mesAtual();
+        var vencMes = vencedoresMes(mesSel);
+        h += '<div class="rank-mes-nav">' +
+            '<button type="button" onclick="setRankMes(\'' + mesAdd(mesSel, -1) + '\')" aria-label="Mês anterior"><i class="fa-solid fa-chevron-left"></i></button>' +
+            '<select onchange="setRankMes(this.value)" aria-label="Escolher o mês">' +
+                todosOsMeses().map(function (m) {
+                    return '<option value="' + m + '"' + (m === mesSel ? " selected" : "") + '>' +
+                        nomeMes(m) + "/" + m.slice(0, 4) + '</option>';
+                }).join("") +
+            '</select>' +
+            '<button type="button" onclick="' + (ehAtual ? "" : "setRankMes(\'" + mesAdd(mesSel, 1) + "\')") + '"' +
+                (ehAtual ? ' disabled aria-disabled="true"' : '') + ' aria-label="Mês seguinte"><i class="fa-solid fa-chevron-right"></i></button>' +
+            '</div>';
+        h += '<div class="rank-campeao">' + (vencMes.length
+            ? '👑 Campeão' + (vencMes.length > 1 ? "s" : "") + ' de ' + nomeMes(mesSel) + (ehAtual ? ' (até agora)' : '') + ': <b>' +
+              vencMes.map(function (x) { return esc(x.u.nome); }).join(", ") + '</b> — ' + vencMes[0].pts + ' pts e ' + vencMes[0].n +
+              (vencMes[0].n === 1 ? ' OS' : ' OS')
+            : 'Ainda sem campeão em ' + nomeMes(mesSel) + ' (ninguém pontuou)') + '</div>';
+    }
 
     if (com.length) {
         var ordemPod = com.length >= 3 ? [1, 0, 2] : com.length === 2 ? [1, 0] : [0];
@@ -3450,7 +3595,9 @@ function renderRanking() {
                 '<div class="pod-bloco">' + medalhas[i] + '</div></div>';
         }).join("") + '</div>';
     } else {
-        h += '<p class="dica" style="margin:0 0 10px">Ninguém pontuou ' + (sem ? "nesta semana" : "neste mês") + ' ainda. Finalize uma OS para abrir a disputa!</p>';
+        h += '<p class="dica" style="margin:0 0 10px">Ninguém pontuou ' +
+             (sem ? "nesta semana" : (mesSel === mesAtual() ? "neste mês" : "em " + nomeMes(mesSel))) +
+             ' ainda. Finalize uma OS para abrir a disputa!</p>';
     }
 
     h += r.map(function (x, i) {
@@ -3473,9 +3620,11 @@ function renderRanking() {
             var ns = statsTec(eu.id).semanas;
             h += '<p class="dica" style="margin:8px 0 0">🏆 Semanas vencidas por você: <b>' + ns + '</b></p>';
         }
-    } else {
+    } else if (mesSel === mesAtual()) {
         var ant = rankingMes(mesAnterior()).filter(function (x) { return x.pts > 0; })[0];
         if (ant) h += '<p class="dica" style="margin:12px 0 0">👑 Técnico do mês passado: <b>' + esc(ant.u.nome) + '</b> (' + ant.pts + ' pts)</p>';
+    } else {
+        h += '<p class="dica" style="margin:12px 0 0">Você está vendo um mês já fechado. Use as setas ou a lista para ver outros meses.</p>';
     }
     h += '<p class="dica" style="margin:8px 0 0">Pontos: 10 por OS finalizada · +5 no prazo · +3 fotos de antes e depois · +2 relatório · +5 elogio do líder. <b>Atraso tira 2 pontos por dia</b> (até 10 por OS), mesmo com a OS ainda aberta. Toque em alguém para ver as conquistas.</p>';
     box.innerHTML = h;
@@ -3624,7 +3773,109 @@ var CONQUISTAS = [
     cq("trab",     "sec", 2, "Dia do Trabalhador",    "Finalize uma OS em 1º de maio",               "fa-helmet-safety",  "#EF6C00", 1,   "trab", true)
 ];
 
-/* ----- Nível (a soma dos XP das conquistas feitas) ----- */
+/* ==========================================
+   NÍVEL DO PERFIL (EXP das OS)
+   O nível do perfil sobe com a EXP que o técnico ganha ao finalizar OS.
+   A cada nível o pedido cresce: o 1º nível custa 100 de EXP e cada nível
+   seguinte custa 45% mais que o anterior (100, 145, 210, 305, 442, 641...).
+   Não tem nível máximo: em torno do nível 15 a conta passa de 18.000 EXP,
+   então é possível chegar a qualquer nível, mas é bem difícil.
+   ========================================== */
+var EXP_BASE = 100;      // EXP para passar do nível 0 para o 1
+var EXP_FATOR = 1.45;    // quanto o pedido cresce a cada nível
+
+// EXP que cada OS finalizada vale (parecido com os pontos do ranking, porém mais simples)
+function expOS(o) {
+    var x = 10;                                         // OS finalizada
+    if (noPrazo(o)) x += 4;                             // entregue até o prazo
+    if (temFotos(o)) x += 3;                            // fotos de antes e depois
+    if (o.origem === "designada" && (o.rel || "").trim()) x += 2;   // relatório preenchido
+    return x;
+}
+
+// EXP total do técnico (só OS depois do último "zerar tudo")
+function expTotal(tecId) {
+    var t = 0;
+    osDoTec(tecId).forEach(function (o) { t += expOS(o); });
+    return t;
+}
+
+// Quanto de EXP é preciso para sair do nível n para o n+1
+function expDoNivel(n) {
+    return Math.round(EXP_BASE * Math.pow(EXP_FATOR, n));
+}
+
+// Nível atual e quanto falta para o próximo
+function nivelExp(xp) {
+    xp = Math.max(0, Math.floor(xp || 0));
+    var nivel = 0, base = 0, gasto = 0, passo = expDoNivel(0);
+    var guarda = 0;
+    while (xp - gasto >= passo && guarda < 5000) {
+        gasto += passo;          // aqui já está no nível seguinte
+        nivel++;
+        passo = expDoNivel(nivel);
+        guarda++;
+    }
+    var dentro = xp - gasto;     // EXP já juntada dentro do nível atual
+    return {
+        nivel: nivel,
+        dentro: dentro,
+        precisa: passo,
+        falta: Math.max(0, passo - dentro),
+        total: xp,
+        pct: passo > 0 ? Math.min(100, Math.round(dentro * 100 / passo)) : 100
+    };
+}
+
+function expDe(tecId) { return nivelExp(expTotal(tecId)); }
+
+// Aviso de "subiu de nível" ao finalizar uma OS (só para o próprio técnico)
+function avisarSubiuNivel(tecId, nivelAntes, xpAntes) {
+    if (tecId !== sessao) return;
+    var e = expDe(tecId);
+    if (e.nivel <= nivelAntes) return;
+    var ganho = expTotal(tecId) - (xpAntes || 0);
+    var d = document.createElement("div");
+    d.id = "expModal";
+    d.className = "dlg-fundo";
+    d.innerHTML = '<div class="dlg exp-dlg">' + confeteHTML() +
+        '<div class="exp-selo"><i class="fa-solid fa-arrow-trend-up"></i></div>' +
+        '<small class="conq-nova">Subiu de nível!</small>' +
+        '<h3>Nível ' + e.nivel + '</h3>' +
+        '<p>Você ganhou <b>+' + ganho + ' EXP</b> com esta OS e chegou ao nível <b>' + e.nivel + '</b>.</p>' +
+        '<p class="dica">Agora faltam ' + fmtNum(e.falta) + ' EXP para o nível ' + (e.nivel + 1) + '.</p>' +
+        '<div class="dlg-bt um"><button type="button" class="dlg-sim">Boa! 🚀</button></div></div>';
+    document.body.appendChild(d);
+    d.querySelector(".dlg-sim").onclick = function () {
+        if (d.parentNode) d.parentNode.removeChild(d);
+    };
+}
+
+function fmtNum(n) { return String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+
+// Cartão da barra de EXP mostrado no perfil
+function renderExpCard() {
+    var box = $("expCard");
+    if (!box) return;
+    var u = user();
+    if (!u || u.papel !== "tecnico") { box.style.display = "none"; return; }
+    box.style.display = "";
+    var e = expDe(u.id);
+    box.innerHTML =
+        '<div class="exp-topo">' +
+            '<div class="exp-nivel"><small>Nível</small><b>' + e.nivel + '</b></div>' +
+            '<div class="exp-tx">' +
+                '<div class="exp-titulo">' + esc(u.nome) + '</div>' +
+                '<div class="exp-sub">' + fmtNum(e.dentro) + ' / ' + fmtNum(e.precisa) + ' EXP para o nível ' + (e.nivel + 1) + '</div>' +
+            '</div>' +
+            '<div class="exp-total"><b>' + fmtNum(e.total) + '</b><small>EXP total</small></div>' +
+        '</div>' +
+        '<div class="exp-barra"><i style="width:' + e.pct + '%"></i><span>' + e.pct + '%</span></div>' +
+        '<div class="exp-rodape">Faltam <b>' + fmtNum(e.falta) + ' EXP</b> para o nível ' + (e.nivel + 1) +
+            ' · cada OS finalizada dá de 10 a 16 EXP</div>';
+}
+
+/* ----- Nível das conquistas (a soma dos XP das conquistas feitas) ----- */
 function conqGanhas(s) {
     return CONQUISTAS.filter(function (c) { return c.v(s) >= c.meta; });
 }
@@ -3647,9 +3898,9 @@ function conqNivel(xp) {
 
 function nivelHTML(s) {
     var nv = conqNivel(conqXP(s));
-    return '<div class="conq-nivel"><div class="conq-nivel-topo"><b>Nível ' + nv.num + ' · ' + esc(nv.nome) + '</b><small>' + nv.xp + ' XP</small></div>' +
+    return '<div class="conq-nivel"><div class="conq-nivel-topo"><b>Conquistas: nível ' + nv.num + ' · ' + esc(nv.nome) + '</b><small>' + nv.xp + ' XP</small></div>' +
         '<div class="conq-barra xp"><i style="width:' + nv.pct + '%"></i></div>' +
-        '<small>' + (nv.prox ? 'Faltam ' + (nv.prox.x - nv.xp) + ' XP para ' + esc(nv.prox.n) : 'Nível máximo alcançado! 🏆') + '</small></div>';
+        '<small>' + (nv.prox ? 'Faltam ' + (nv.prox.x - nv.xp) + ' XP de conquistas para ' + esc(nv.prox.n) : 'Nível máximo das conquistas alcançado! 🏆') + '</small></div>';
 }
 
 /* ----- Estatísticas de um técnico (tudo calculado das OS) ----- */
@@ -3798,21 +4049,38 @@ function abrirConquistas(id) {
     var u = userPorId(id);
     if (!u || u.papel !== "tecnico") return;
     var s = statsTec(id), mes = pontosDoMes(id, mesAtual()), ganhas = conqGanhas(s);
-    var cats = CONQ_CATS.map(function (cat, idx) {
-        var lista = CONQUISTAS.filter(function (c) { return c.cat === cat.id; });
-        var feitas = lista.filter(function (c) { return c.v(s) >= c.meta; }).length;
-        return '<details class="conq-cat"' + (idx === 0 ? " open" : "") + '><summary><i class="fa-solid ' + cat.ic + '"></i> ' + cat.n +
-            '<small>' + feitas + '/' + lista.length + '</small></summary>' +
-            lista.map(function (c) { return conqItemHTML(c, s, u); }).join("") + '</details>';
+    // Mostra só as conquistas JÁ CONQUISTADAS (sem barra de progresso das que faltam)
+    var idsGanhas = {};
+    ganhas.forEach(function (c) { idsGanhas[c.id] = true; });
+    var cats = CONQ_CATS.map(function (cat) {
+        var feitas = CONQUISTAS.filter(function (c) { return c.cat === cat.id && idsGanhas[c.id]; });
+        if (!feitas.length) return "";
+        return '<details class="conq-cat" open><summary><i class="fa-solid ' + cat.ic + '"></i> ' + cat.n +
+            '<small>' + feitas.length + '</small></summary>' +
+            feitas.map(function (c) { return conqItemHTML(c, s, u); }).join("") + '</details>';
     }).join("");
-    var prox = proximosObjetivos(s, 3);
-    var h = '<div class="sheet-alca"></div><h2>🏅 ' + esc(u.nome) + '</h2>' +
+    var exp = expDe(id);
+    var h = '<div class="sheet-alca"></div>' +
+        '<div class="perfil-aberto">' +
+            avatarHTML(u, "perfil-aberto-av") +
+            '<div class="perfil-aberto-tx">' +
+                '<h2>' + esc(u.nome) + '</h2>' +
+                (u.funcao ? '<small>' + esc(u.funcao) + '</small>' : "") +
+                '<span class="perfil-nivel-badge"><i class="fa-solid fa-star"></i> Nível ' + exp.nivel + '</span>' +
+            '</div>' +
+        '</div>' +
+        '<div class="perfil-exp">' +
+            '<div class="perfil-exp-topo"><b>EXP do perfil</b><small>' + fmtNum(exp.dentro) + ' / ' + fmtNum(exp.precisa) + ' para o nível ' + (exp.nivel + 1) + '</small></div>' +
+            '<div class="exp-barra"><i style="width:' + exp.pct + '%"></i><span>' + exp.pct + '%</span></div>' +
+            '<small>EXP total: <b>' + fmtNum(exp.total) + '</b></small>' +
+        '</div>' +
         '<div class="est-resumo"><div><b>' + mes.pts + '</b><small>pontos no mês</small></div>' +
         '<div><b>' + s.total + '</b><small>OS finalizadas</small></div>' +
         '<div><b>' + ganhas.length + '/' + CONQUISTAS.length + '</b><small>conquistas</small></div></div>' +
-        nivelHTML(s) +
-        (prox.length ? '<h4 class="conq-sub">🎯 Próximos objetivos</h4>' + prox.map(function (c) { return conqItemHTML(c, s, u); }).join("") : "") +
-        '<h4 class="conq-sub">📚 Todas as conquistas</h4>' + cats +
+        '<div class="conq-selo-nivel"><i class="fa-solid fa-medal"></i> Conquistas: nível ' + conqNivel(conqXP(s)).num +
+            ' · ' + esc(conqNivel(conqXP(s)).nome) + '</div>' +
+        '<h4 class="conq-sub">🏅 Conquistas conquistadas (' + ganhas.length + ')</h4>' +
+        (cats || '<p class="dica">Nenhuma conquista ainda. As conquistas aparecem aqui conforme forem ganhas.</p>') +
         '<div class="sheet-acoes um" style="margin-top:6px"><button class="btn-sec" onclick="fecharOS()">Fechar</button></div>';
     $("sheet").innerHTML = h;
     $("overlay").classList.add("on");

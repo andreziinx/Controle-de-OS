@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="UTF-8"><title>Sonda do botao (final)</title></head>
+<body>
+<pre id="log">rodando...</pre>
+<script>
+var log = [];
+function L(t) { log.push(t); document.getElementById("log").textContent = log.join("\n"); }
+function T(nome, ok, extra) {
+    L((ok ? "OK   " : "FALHOU ") + nome + (extra != null ? " -> " + extra : ""));
+    fetch("/_resultado?" + encodeURIComponent(log.join(" | "))).catch(function () {});
+}
+function esperar(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+async function rodar() {
+    await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    await esperar(2000);
+    var f = document.createElement("iframe");
+    f.style.cssText = "width:420px;height:820px";
+    document.body.appendChild(f);
+    f.src = "/index.html?s=" + Date.now();
+    await esperar(9000);
+    var w = f.contentWindow, d = f.contentDocument;
+    T("app abriu", true, "versao=" + w.pwaVersaoRodando);
+
+    var nav = 0;
+    try { w.addEventListener("beforeunload", function () { nav++; }); } catch (e) {}
+
+    // 1) botao do painel "Atualização do aplicativo"
+    try { d.getElementById("updBtn").click(); } catch (e) { T("erro no clique", false, e.message); }
+    await esperar(200);
+    var barra = d.getElementById("pwaBaixando");
+    T("1) aviso 'Baixando' aparece no rodape", !!barra, barra ? barra.textContent : "nao existe");
+    L("    barra altura=" + (barra ? barra.offsetHeight : "-"));
+
+    // 2) a pagina recarrega sozinha?
+    await esperar(4000);
+    var url1 = "";
+    try { url1 = f.contentWindow.location.href; } catch (e) {}
+    T("2) o app recarregou (endereco com ?v=)", /\?v=/.test(url1), url1);
+    await esperar(4000);
+    T("3) depois de recarregar o app voltou a funcionar", /index\.html/.test(f.contentWindow.location.href) && f.contentDocument.body.innerText.length > 50,
+      "versao=" + (f.contentWindow.pwaVersaoRodando || "(ainda abrindo)"));
+    T("4) navegacoes contadas", nav > 0, "nav=" + nav);
+}
+rodar().catch(function (e) { T("INTERROMPIDO", false, e.message); })
+    .then(function () { fetch("/_fim").catch(function () {}); });
+</script>
+</body>
+</html>

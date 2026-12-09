@@ -76,7 +76,7 @@ Roda como site/PWA instalável e sincroniza pelo Supabase.
 - Em telas estreitas o topo fica apertado: o `.topo-textos` tem `flex:1` e espremia
   os botões. Por isso nada de ícone extra no meio — só o sino (42x42) e o avatar.
 - Ao publicar mudanças em `supabase.js` (ou em qualquer arquivo em cache), subir
-  `VERSAO` no `sw.js` (atual: v37), senão o app instalado continua com o arquivo antigo.
+  `VERSAO` no `sw.js` (atual: v39), senão o app instalado continua com o arquivo antigo.
 
 ## Trocar o banco de dados pelo próprio app (v34)
 
@@ -394,5 +394,41 @@ conseguia entrar**, nem o DEV, para renovar. Agora:
 - **Líder não cria conta DEV**: `PAPEIS`/`#eqPapel` não têm `dev`, e
   `addTecnico`/`salvarEditor`/`removerTecnico` recusam conta DEV quando quem age não é
   DEV. A única porta é o Portão do DEV (código) ou o DEV logado.
+
+## Preço da mensalidade e cartão de licença (v38)
+
+- **Preço**: `LIC_VALOR_MES = 100` (em `licenca.js`). **1 mês = R$ 100 e R$ 100 por
+  mês adicional** (2 = 200, 3 = 300 ... 12 = 1.200). Funções: `licPreco(meses)`,
+  `licPrecoTexto(meses)` (formata "R$ 1.200,00") e `licTabelaPrecos()` (cartõezinhos
+  de 1, 3, 6 e 12 meses). Para outro preço, mude só `LIC_VALOR_MES`.
+- Onde o valor aparece: cartão de licença do líder (`.lic-precos`), janela
+  **Contratar licença** (texto + `#licResumo` com "Valor: R$ X (N × R$ 100,00)"),
+  painel do DEV (`#devLicPrecoBox`, muda ao escolher os meses; e no código gerado) e
+  tela de bloqueio do cliente (`licContatoHTML`).
+- **O cartão "Licença do aplicativo" NÃO aparece no perfil do DEV** (pedido do
+  usuário): `renderLicenca()` mostra só para `ehLider() && !ehDev()`. O DEV usa
+  **Ferramentas DEV > Licença do cliente** (`abrirDevLicencas`), que também mostra
+  meses contratados e valor.
+- CSS novo: `.lic-precos` (grade de 2 colunas) e `.lic-preco`.
+
+## Preços em lista e desconto por tempo (v39)
+
+- **Formato da lista** (pedido do usuário, "igual à do DEV"): os cartõezinhos em grade
+  de 2 colunas viraram uma **lista vertical de linhas** (`.lic-item`, 1 por linha):
+  meses à esquerda (com "mensalidade" ou o valor riscado + economia) e à direita o
+  total, o valor por mês e o selo verde do desconto (`-5%`, `-10%`, `-15%`).
+  Usada no cartão do líder, na janela **Contratar** e na tela de bloqueio.
+- **Desconto por contrato**: `LIC_DESCONTOS = { 3: 5, 6: 10, 12: 15 }` (em `licenca.js`).
+  Só 3, 6 e 12 meses têm desconto; 1, 2, 4, 5, 7... pagam o cheio.
+  Preço final: 3 meses R$ 285 · 6 meses R$ 540 · 12 meses R$ 1.020.
+- Funções novas: `licDesconto(meses)`, `licPrecoCheio(meses)`, `licPreco(meses)` (já com
+  desconto), `licEconomia(meses)`, `licDinheiro(v)` (formata "R$ 1.020,00").
+  `licPrecoTexto(meses)` continua existindo e agora devolve o preço com desconto.
+- Os seletores de meses (cliente e DEV) mostram o valor em cada opção
+  ("6 meses · R$ 540,00 (-10%)"), e o resumo do cliente mostra o valor cheio riscado,
+  o desconto e a economia.
+- **O desconto não mexe na licença**: o código continua valendo 30 dias por mês
+  (12 meses = 360 dias). O desconto é só de preço.
+- CSS: `.lic-item`, `.lic-item-l`, `.lic-item-r`, `.lic-desc` (substituem `.lic-preco`).
 
 

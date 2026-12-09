@@ -3,7 +3,7 @@
    Não precisa mexer: ao publicar uma versão nova,
    o app se atualiza sozinho quando o aparelho tem internet.
 ========================================== */
-var VERSAO = "manutencao-v37";
+var VERSAO = "manutencao-v39";
 var CACHE_APP = VERSAO + "-app";
 var CACHE_LIVRE = VERSAO + "-externo";   // ícones, fontes e bibliotecas de CDN
 var CACHE_FOTOS = VERSAO + "-fotos";     // fotos do Supabase Storage
@@ -34,15 +34,47 @@ self.addEventListener("install", function (e) {
                 return Promise.allSettled(ARQUIVOS.map(function (f) { return c.add(f); }));
             })
             .then(function () { return self.skipWaiting(); })
+            .then(function () {
+                // avisa as abas abertas que a versão nova está pronta (botão Atualizar)
+                return self.clients.matchAll({ type: "window", includeUncontrolled: true });
+            })
+            .then(function (lista) {
+                (lista || []).forEach(function (c) {
+                    try { c.postMessage({ tipo: "pronto", versao: VERSAO }); } catch (err) {}
+                });
+            })
     );
 });
 
 // Responde a pergunta do app: "qual é a versão instalada aqui?"
+// Quem pergunta pode ser uma aba que este worker ainda não controla: nesse caso
+// `e.source` pode vir vazio. Então a resposta vai para o cliente identificado
+// na mensagem e, de garantia, para todas as abas abertas.
 self.addEventListener("message", function (e) {
     if (!e.data || e.data.tipo !== "versao") return;
-    if (e.source) {
-        try { e.source.postMessage({ tipo: "versao", versao: VERSAO }); } catch (err) {}
-    }
+    e.waitUntil(
+        (function () {
+            var envios = [];
+            if (e.source) {
+                envios.push(Promise.resolve().then(function () {
+                    try { e.source.postMessage({ tipo: "versao", versao: VERSAO }); } catch (err) {}
+                }));
+            }
+            if (typeof e.data.cliente === "string" && e.data.cliente) {
+                envios.push(self.clients.get(e.data.cliente).then(function (c) {
+                    if (c) { try { c.postMessage({ tipo: "versao", versao: VERSAO }); } catch (err) {} }
+                }).catch(function () {}));
+            }
+            if (!envios.length) {
+                envios.push(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (lista) {
+                    (lista || []).forEach(function (c) {
+                        try { c.postMessage({ tipo: "versao", versao: VERSAO }); } catch (err) {}
+                    });
+                }));
+            }
+            return Promise.all(envios);
+        })()
+    );
 });
 
 self.addEventListener("activate", function (e) {
@@ -137,6 +169,29 @@ self.addEventListener("fetch", function (e) {
 
     // Arquivos do próprio app
     if (url.origin === self.location.origin) {
+        // A página em si (HTML) vai SEMPRE para a rede primeiro: com o cache na
+        // frente, o app instalado abria com o HTML antigo, que carregava os
+        // arquivos antigos e nunca mostrava/instalava a versão nova.
+        // Sem internet, cai no cache (o app continua abrindo).
+        if (req.mode === "navigate") {
+            e.respondWith(
+                fetch(req, { cache: "no-store" })
+                    .then(function (res) {
+                        if (res && res.ok) {
+                            var copia = res.clone();
+                            caches.open(CACHE_APP).then(function (c) { c.put(req, copia); }).catch(function () {});
+                            caches.open(CACHE_APP).then(function (c) { c.put("index.html", res.clone ? res.clone() : res); }).catch(function () {});
+                        }
+                        return res;
+                    })
+                    .catch(function () {
+                        return caches.match(req, { ignoreSearch: true })
+                            .then(function (r) { return r || caches.match("index.html"); })
+                            .then(function (r) { return r || new Response("Sem conexão", { status: 503, statusText: "Offline" }); });
+                    })
+            );
+            return;
+        }
         e.respondWith(redePrimeiro(req).catch(function () { return fetch(req); }));
         return;
     }

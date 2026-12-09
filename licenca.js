@@ -22,23 +22,64 @@ var LIC_DIAS_MES = 30;                          // 1 mês = 30 dias
 // Para outro valor, mude aqui: o valor aparece no app inteiro (cliente e DEV).
 var LIC_VALOR_MES = 100;
 
+// Desconto por tempo de contrato (pedido do usuário): 3 meses 5%, 6 meses 10%, 12 meses 15%
+var LIC_DESCONTOS = { 3: 5, 6: 10, 12: 15 };
+
 /* ---------- 1. ASSINATURA DO CÓDIGO ---------- */
 
-// Preço em reais de N meses (1 mês = R$ 100, 2 meses = R$ 200, ...)
-function licPreco(meses) {
+// Desconto (%) do contrato de N meses. Só vale para 3, 6 e 12 meses.
+function licDesconto(meses) {
+    return Number(LIC_DESCONTOS[Number(meses)]) || 0;
+}
+
+// Preço cheio (sem desconto): 1 mês = R$ 100, 2 = R$ 200, ...
+function licPrecoCheio(meses) {
     return Math.max(1, Number(meses) || 1) * LIC_VALOR_MES;
+}
+
+// Preço com o desconto do contrato, arredondado em centavos
+function licPreco(meses) {
+    var cheio = licPrecoCheio(meses);
+    var d = licDesconto(meses);
+    return d ? Math.round(cheio * (100 - d)) / 100 : cheio;
+}
+
+// Quanto o cliente economiza no contrato
+function licEconomia(meses) {
+    return Math.round((licPrecoCheio(meses) - licPreco(meses)) * 100) / 100;
+}
+
+// Texto de dinheiro: "R$ 100,00" · "R$ 1.190,00" (ponto de milhar, como no Brasil)
+function licDinheiro(v) {
+    var n = (Math.round((Number(v) || 0) * 100) / 100).toFixed(2).replace(".", ",");
+    var partes = n.split(",");
+    partes[0] = partes[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return "R$ " + partes.join(",");
 }
 
 // Texto do preço: "R$ 100,00"
 function licPrecoTexto(meses) {
-    return "R$ " + licPreco(meses).toFixed(2).replace(".", ",");
+    return licDinheiro(licPreco(meses));
 }
 
-// Tabela curta de preços (1, 3, 6 e 12 meses) para mostrar ao cliente
+// Lista de preços (1, 3, 6 e 12 meses) em linhas, igual ao painel do DEV
 function licTabelaPrecos() {
     return [1, 3, 6, 12].map(function (m) {
-        return '<div class="lic-preco"><b>' + m + (m === 1 ? " mês" : " meses") + '</b>' +
-               '<span>' + licPrecoTexto(m) + '</span></div>';
+        var d = licDesconto(m);
+        var porMes = licPreco(m) / m;
+        return '<div class="lic-item' + (d ? " com-desc" : "") + '">' +
+            '<div class="lic-item-l">' +
+                '<b>' + m + (m === 1 ? " mês" : " meses") + '</b>' +
+                '<small>' + (d
+                    ? '<s>' + licDinheiro(licPrecoCheio(m)) + '</s> · economize ' + licDinheiro(licEconomia(m))
+                    : 'mensalidade') + '</small>' +
+            '</div>' +
+            '<div class="lic-item-r">' +
+                '<span>' + licDinheiro(licPreco(m)) + '</span>' +
+                '<small>' + licDinheiro(porMes) + '/mês</small>' +
+                (d ? '<em class="lic-desc">-' + d + '%</em>' : '') +
+            '</div>' +
+        '</div>';
     }).join("");
 }
 
@@ -389,8 +430,8 @@ function abrirContratar() {
     var soDigitos = String(dev.tel || "").replace(/\D/g, "");
 
     var h = '<div class="sheet-alca"></div><h2><i class="fa-solid fa-cart-plus"></i> Contratar licença</h2>' +
-        '<p class="dica" style="margin:0 0 12px">Mensalidade de <b>' + licPrecoTexto(1) + '</b> por mês ' +
-            '(<b>' + licPrecoTexto(2) + '</b> por 2 meses, <b>' + licPrecoTexto(3) + '</b> por 3 meses...). ' +
+        '<p class="dica" style="margin:0 0 12px">Mensalidade de <b>' + licPrecoTexto(1) + '</b> por mês. ' +
+            'Contratando <b>3, 6 ou 12 meses</b> você tem desconto (veja a lista). ' +
             'Depois fale com o DEV: ele confirma o pagamento e envia o <b>código de licença</b>.</p>' +
         '<div class="lic-precos">' + licTabelaPrecos() + '</div>' +
         '<label class="campo"><span>Meses</span><select id="licMeses">' +
@@ -398,7 +439,8 @@ function abrirContratar() {
                 var o = "";
                 for (var i = 1; i <= 12; i++) {
                     o += '<option value="' + i + '"' + (i === 1 ? " selected" : "") + '>' +
-                         i + (i === 1 ? " mês" : " meses") + '</option>';
+                         i + (i === 1 ? " mês" : " meses") + ' · ' + licDinheiro(licPreco(i)) +
+                         (licDesconto(i) ? ' (-' + licDesconto(i) + '%)' : '') + '</option>';
                 }
                 return o;
             })() +
@@ -433,10 +475,14 @@ function licResumoContratar() {
         if (fim > base) base = fim;
     }
     var novo = new Date(base.getTime() + meses * LIC_DIAS_MES * 86400000);
+    var desc = licDesconto(meses);
     el.innerHTML = '<i class="fa-solid fa-calendar-check"></i> Com <b>' + meses +
         (meses === 1 ? ' mês' : ' meses') + '</b> (' + (meses * LIC_DIAS_MES) + ' dias), a licença vai até <b>' +
         fmtData(iso(novo)) + '</b>' + (l && l.ate && dataDe(l.ate) > dataDe(hoje()) ? ' (somando o tempo que resta)' : '') +
-        '<br><b>Valor: ' + licPrecoTexto(meses) + '</b> (' + meses + ' × ' + licPrecoTexto(1) + ')';
+        '<br><b>Valor: ' + licDinheiro(licPreco(meses)) + '</b>' +
+        (desc
+            ? ' <s>' + licDinheiro(licPrecoCheio(meses)) + '</s> · desconto de ' + desc + '% (economize ' + licDinheiro(licEconomia(meses)) + ')'
+            : ' (' + meses + ' × ' + licPrecoTexto(1) + ')');
 }
 
 /* ---------- 5. LADO DO DEV (Painel) ---------- */
@@ -473,7 +519,10 @@ function abrirDevLicencas() {
             '<label class="campo"><span>Meses</span><select id="devLicMeses" onchange="devLicPreco()">' +
                 (function () {
                     var o = "";
-                    for (var i = 1; i <= 12; i++) o += '<option value="' + i + '"' + (i === 1 ? " selected" : "") + '>' + i + (i === 1 ? " mês" : " meses") + '</option>';
+                    for (var i = 1; i <= 12; i++) {
+                        o += '<option value="' + i + '"' + (i === 1 ? " selected" : "") + '>' +
+                             i + (i === 1 ? " mês" : " meses") + ' · ' + licDinheiro(licPreco(i)) + '</option>';
+                    }
                     return o;
                 })() +
             '</select></label>' +
@@ -524,19 +573,22 @@ function devLicGerar() {
     saida.innerHTML =
         '<div class="lic-codigo" id="licCodigoBox">' + esc(codigo) + '</div>' +
         '<p class="dica">Código de <b>' + meses + (meses === 1 ? " mês" : " meses") + '</b> (' + (meses * LIC_DIAS_MES) + ' dias) · ' +
-            'valor <b>' + licPrecoTexto(meses) + '</b>. ' +
+            'valor <b>' + licDinheiro(licPreco(meses)) + '</b>' +
+            (licDesconto(meses) ? ' (desconto de ' + licDesconto(meses) + '%)' : '') + '. ' +
             'Envie para o cliente e peça para digitar em <b>Perfil &gt; Licença &gt; Ativar código</b>.</p>' +
         '<button class="btn-sec cheio" onclick="devLicCopiar()"><i class="fa-solid fa-copy"></i> Copiar código</button>' +
         '<button class="btn-sec cheio" onclick="devLicColarAqui()"><i class="fa-solid fa-check"></i> Ativar agora neste aparelho</button>';
 }
 
-// Mostra o valor antes de gerar o código
+// Mostra o valor antes de gerar o código (com o desconto do contrato)
 function devLicPreco() {
     var el = $("devLicPrecoBox");
     if (!el) return;
     var meses = Number(($("devLicMeses") || {}).value || 1);
+    var d = licDesconto(meses);
     el.innerHTML = '<i class="fa-solid fa-money-bill-wave"></i> ' + meses +
-        (meses === 1 ? ' mês' : ' meses') + ' · valor <b>' + licPrecoTexto(meses) + '</b>';
+        (meses === 1 ? ' mês' : ' meses') + ' · valor <b>' + licDinheiro(licPreco(meses)) + '</b>' +
+        (d ? ' <s>' + licDinheiro(licPrecoCheio(meses)) + '</s> (desconto de ' + d + '%)' : '');
 }
 
 function devLicCopiar() {

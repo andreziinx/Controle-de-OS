@@ -71,8 +71,9 @@ window.addEventListener("appinstalled", function () {
    saiu atualização. O técnico vê o aviso e toca em "Atualizar".
 ========================================== */
 var pwaVersaoServidor = "";     // versão que está publicada no site
-var pwaVersaoRodando = "";      // versão com que este app abriu
+var pwaVersaoRodando = "";      // versão com que este app abriu (só o service worker informa)
 var pwaAvisoAdiado = "";        // versão que o técnico tocou em "Agora não"
+var pwaAtualizando = 0;         // quando o botão Atualizar foi tocado (trava de segurança)
 
 // Lê a versão publicada (sw.js é um arquivo pequeno e sempre vem da rede)
 function pwaConferirVersao() {
@@ -100,6 +101,9 @@ function pwaVerificarAtualizacao() {
 }
 
 function pwaVersaoDiferente() {
+    // Durante a atualização a pergunta fica desligada: senão a janela reabria e
+    // "engolia" o toque no botão.
+    if (pwaAtualizando) return false;
     return !!(pwaVersaoServidor && pwaVersaoRodando && pwaVersaoServidor !== pwaVersaoRodando);
 }
 
@@ -180,27 +184,88 @@ function pwaFecharAviso() {
     if (pwaVersaoDiferente()) pwaAvisoAdiado = pwaVersaoServidor;   // só lembra nesta abertura
 }
 
-// Botão Atualizar: limpa o cache do app e recarrega
+// Avisa sem depender do HTML do app: usa o alerta do próprio celular, que fica
+// por cima de tudo (serve de "estou baixando, aguarde"). Não trava a página:
+// o alerta roda depois de um respiro e some sozinho quando o app recarrega.
+function pwaMensagemSistema(texto) {
+    try {
+        if (!pwaMensagemSistema.usou) {
+            pwaMensagemSistema.usou = true;
+            setTimeout(function () { try { alert(texto); } catch (e) {} }, 60);
+        }
+    } catch (e) {}
+}
+
+// Botão Atualizar: baixa a versão, descarta o que está guardado no aparelho e
+// recarrega o app buscando tudo da internet.
 function pwaAtualizarAgora() {
-    pwaVersaoServidor = "";     // marca a versão nova como lida depois de atualizar
+    if (window.__pwaBaixando) return;      // toque duplo: não faz duas vezes
+    window.__pwaBaixando = true;
+
+    pwaAtualizando = Date.now();
+    pwaVersaoServidor = "";
+    pwaAvisoAdiado = "";
+    try { localStorage.setItem("mc_versao_lida", "atualizando"); } catch (e) {}
+    try { localStorage.removeItem("mc_versao_rodando"); } catch (e) {}
+    try {
+        // aviso do sistema (aparece por cima de tudo, mesmo no celular) + o do app
+        pwaMensagemSistema("Baixando a versão nova... o app abre de novo sozinho");
+        toast("Baixando a versão nova...");
+    } catch (e) {}
+
+    // o aviso de versão nova NÃO pode fechar a janela reabrindo ela em seguida
     pwaFecharAviso();
+
+    var foi = false;
     function recarregar() {
-        try { localStorage.setItem("mc_versao_lida", "atualizando"); } catch (e) {}
-        location.replace(location.pathname + "?v=" + Date.now());
+        if (foi) return;
+        foi = true;
+        try { location.replace(location.pathname + "?v=" + Date.now()); }
+        catch (e) { try { location.reload(); } catch (e2) {} }
     }
-    if (!("serviceWorker" in navigator)) return recarregar();
-    toast("Baixando a versão nova...");
-    navigator.serviceWorker.getRegistrations()
-        .then(function (regs) {
-            return Promise.all(regs.map(function (r) { return r.unregister().catch(function () {}); }));
-        })
-        .then(function () {
-            return ("caches" in window) ? caches.keys().then(function (ns) {
-                return Promise.all(ns.map(function (n) { return caches.delete(n).catch(function () {}); }));
-            }) : null;
-        })
-        .then(recarregar)
-        .catch(recarregar);
+
+    // Limpeza do service worker e do cache (não pode segurar a recarga)
+    var limpeza = Promise.resolve();
+    try {
+        if ("serviceWorker" in navigator) {
+            limpeza = navigator.serviceWorker.getRegistrations().then(function (regs) {
+                return Promise.all((regs || []).map(function (r) {
+                    return Promise.resolve(r.update().catch(function () {})).then(function () {
+                        return r.unregister().catch(function () {});
+                    });
+                }));
+            }).catch(function () {});
+        }
+        if ("caches" in window) {
+            limpeza = limpeza.then(function () {
+                return caches.keys().then(function (ns) {
+                    return Promise.all((ns || []).map(function (n) { return caches.delete(n).catch(function () {}); }));
+                });
+            }).catch(function () {});
+        }
+    } catch (e) {}
+
+    // Plano B: baixa os arquivos com fetch (sem cache) e recarrega de qualquer jeito
+    function forcar() {
+        var arquivos = ["index.html", "style.css", "script.js", "dev.js", "licenca.js",
+                        "supabase.js", "pwa.js", "manifest.webmanifest"];
+        var conta = 0;
+        function fim() {
+            conta++;
+            if (conta >= arquivos.length) recarregar();
+        }
+        var sai = setTimeout(recarregar, 5000);   // nunca passa de 5 s aqui
+        arquivos.forEach(function (a) {
+            fetch(a + "?v=" + Date.now(), { cache: "no-store" })
+                .then(function (r) { return r.text(); })
+                .then(fim, fim);
+        });
+        setTimeout(function () { clearTimeout(sai); recarregar(); }, 5000);
+    }
+
+    var garantia = setTimeout(forcar, 6000);
+    limpeza.then(function () { clearTimeout(garantia); recarregar(); })
+           .catch(function () { clearTimeout(garantia); recarregar(); });
 }
 
 /* ==========================================
@@ -311,31 +376,74 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
         if (viewAtual === "nova" || (document.getElementById("sheet") && document.getElementById("sheet").classList.contains("on"))) {
             toast("Versão nova pronta: feche esta tela e atualize");
         }
+        // o worker mudou: pergunta de novo com que versão o app está rodando
+        if (typeof pwaPerguntarVersao === "function") pwaPerguntarVersao();
         pwaRenderAvisoVersao();
     });
 }
 
-// Descobre com que versão o app abriu e confere se há outra publicada
-// (pergunta ao service worker, que sabe qual versão está instalada no aparelho)
-try {
-    pwaVersaoRodando = localStorage.getItem("mc_versao_rodando") || "";
-} catch (e) {}
+// Descobre com que versão o app abriu.
+// IMPORTANTE: a versão guardada no aparelho NÃO serve para comparar, porque o
+// service worker (que guarda o app) pode ficar meses num arquivo antigo —
+// assim o aviso de "versão nova" aparecia sempre. Só o service worker atual
+// informa a versão de verdade (mensagem abaixo).
+pwaVersaoRodando = "";
 
 if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", function (ev) {
+        if (ev.data && ev.data.tipo === "pronto") {
+            // versão nova baixada: mostra o aviso já
+            if (typeof pwaConferirVersao === "function") pwaConferirVersao();
+            return;
+        }
         if (!ev.data || ev.data.tipo !== "versao" || !ev.data.versao) return;
-        pwaVersaoRodando = ev.data.versao;
-        try { localStorage.setItem("mc_versao_rodando", pwaVersaoRodando); } catch (e) {}
-        pwaRenderAvisoVersao();
-        pwaRenderMenuStatus();
+        pwaRecebeuVersao(ev.data.versao);
     });
-    navigator.serviceWorker.ready.then(function (reg) {
-        if (reg.active) reg.active.postMessage({ tipo: "versao" });
-    }).catch(function () {});
-    setTimeout(function () {
-        var c = navigator.serviceWorker.controller;
-        if (c) c.postMessage({ tipo: "versao" });
-    }, 1500);
+
+    // A 1ª abertura (e a de quem trocou de versão) acontece ANTES de o service
+    // worker estar no comando da página: nesse momento o "controller" não existe
+    // e a pergunta ia embora sem resposta — o app ficava sem saber a versão e o
+    // aviso de atualização nunca aparecia. Agora pergunta ao worker que está
+    // ativo no registro (existe mesmo sem controlar a página).
+    pwaPerguntarVersao();
+}
+
+// Guarda a versão que o service worker informou e atualiza as telas
+function pwaRecebeuVersao(v) {
+    if (!v) return;
+    var mudou = (pwaVersaoRodando !== v);
+    pwaVersaoRodando = v;
+    try { localStorage.setItem("mc_versao_rodando", v); } catch (e) {}
+    if (typeof pwaRenderAvisoVersao === "function") pwaRenderAvisoVersao();
+    if (typeof pwaRenderMenuStatus === "function") pwaRenderMenuStatus();
+    return mudou;
+}
+
+// Pergunta a versão ao service worker ativo (tenta de novo se ainda não houver)
+function pwaPerguntarVersao() {
+    if (!("serviceWorker" in navigator)) return Promise.resolve("");
+    function perguntar(reg) {
+        var w = (reg && (reg.active || reg.waiting || reg.installing)) || navigator.serviceWorker.controller;
+        if (!w) return false;
+        try { w.postMessage({ tipo: "versao" }); } catch (e) { return false; }
+        return true;
+    }
+    var pronto = navigator.serviceWorker.ready
+        .then(function (reg) { return perguntar(reg); })
+        .catch(function () { return false; });
+    pronto.then(function (foi) { if (!foi && navigator.serviceWorker.controller) perguntar(null); });
+
+    // rede lenta / instalação em andamento: tenta mais vezes, sem travar o app
+    [1500, 4000, 9000].forEach(function (ms) {
+        setTimeout(function () {
+            if (pwaVersaoRodando) return;
+            navigator.serviceWorker.getRegistration().then(function (reg) {
+                if (reg) perguntar(reg);
+                else if (navigator.serviceWorker.controller) perguntar(null);
+            }).catch(function () {});
+        }, ms);
+    });
+    return pronto;
 }
 
 pwaRender();
@@ -362,6 +470,7 @@ function pwaChecarAoAbrir() {
 }
 
 function pwaMostrarSeDesatualizado() {
+    if (pwaAtualizando) return;          // já está atualizando: não reabre a janela
     if (!pwaVersaoDiferente() || pwaAvisoAdiado) return;
     var login = document.getElementById("login");
     var pin = document.getElementById("loginPin");

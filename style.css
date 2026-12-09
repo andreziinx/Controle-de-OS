@@ -2122,16 +2122,27 @@ button, .os, .card, .dia, .chip{ -webkit-user-select:none; user-select:none; }
     font-size:12.5px; line-height:1.45; margin-top:4px;
 }
 .lic-resumo i{ margin-right:6px; }
-/* Tabela de preços da mensalidade (1 mês R$ 100, e R$ 100 a mais por mês) */
-.lic-precos{
-    display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:10px 0 12px;
-}
-.lic-preco{
+/* Lista de preços em linhas (mesmo formato do painel do DEV) */
+.lic-precos{ display:flex; flex-direction:column; gap:6px; margin:10px 0 12px; }
+.lic-item{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
     background:#F2F6FC; border:1px solid #DCE5F1; border-radius:12px;
-    padding:8px 10px; text-align:center; line-height:1.3;
+    padding:9px 12px; line-height:1.25;
 }
-.lic-preco b{ display:block; font-size:12.5px; color:#5A6B82; font-weight:600; }
-.lic-preco span{ display:block; font-size:15px; color:#1565C0; font-weight:800; }
+.lic-item.com-desc{ background:#F1F8F2; border-color:#CFE7D2; }
+.lic-item-l{ display:flex; flex-direction:column; min-width:0; }
+.lic-item-l b{ font-size:13.5px; color:#263238; font-weight:700; }
+.lic-item-l small{ font-size:11px; color:#78909C; }
+.lic-item-l s{ color:#B0BEC5; }
+.lic-item-r{ display:flex; align-items:center; gap:6px; text-align:right; white-space:nowrap; }
+.lic-item-r span{ font-size:15px; font-weight:800; color:#1565C0; }
+.lic-item.com-desc .lic-item-r span{ color:#2E7D32; }
+.lic-item-r small{ font-size:10.5px; color:#90A4AE; }
+.lic-item-r s{ color:#B0BEC5; font-size:12px; }
+.lic-desc{
+    font-style:normal; font-size:10.5px; font-weight:800; color:#FFF;
+    background:#2E7D32; border-radius:8px; padding:2px 6px;
+}
 .lic-codigo{
     background:#263238; color:#B9F6CA; border-radius:12px; padding:14px;
     font-family:ui-monospace,Menlo,Consolas,monospace;

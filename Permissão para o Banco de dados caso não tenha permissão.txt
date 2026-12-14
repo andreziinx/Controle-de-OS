@@ -1,0 +1,6 @@
+grant usage on schema public to anon, authenticated;
+grant all on all tables in schema public to anon, authenticated;
+alter default privileges in schema public grant all on tables to anon, authenticated;
+
+-- tempo real (o seu SQL não inclui isso)
+alter publication supabase_realtime add table ordens, avisos, eventos;

@@ -278,7 +278,10 @@
 <section class="view" id="v-perfil">
     <div class="perfil-card">
         <div class="avatar-grande" id="perfilAvatar">A</div>
-        <h2 id="perfilNome"></h2>
+        <div class="perfil-nome-linha">
+            <h2 id="perfilNome"></h2>
+            <button type="button" class="btn-editar-nome" onclick="abrirEditor(sessao)" title="Editar meu perfil" aria-label="Editar meu perfil"><i class="fa-solid fa-pen"></i></button>
+        </div>
         <p id="perfilCargo"></p>
         <small id="perfilTel"></small>
     </div>
@@ -292,10 +295,6 @@
 
     <!-- Licença do aplicativo (líder e DEV) -->
     <div class="form-card" id="licCard" style="display:none"></div>
-
-    <div class="form-card">
-        <button class="btn-pri cheio" style="margin-top:0" onclick="abrirEditor(sessao)"><i class="fa-solid fa-user-pen"></i> Editar meu perfil</button>
-    </div>
 
     <div class="menu-perfil">
         <button class="menu-card" onclick="ir('p-estoque')"><span class="mc-ico"><i class="fa-solid fa-boxes-stacked"></i></span><span class="mc-tx"><b>Estoque</b><small id="mcEstoque"></small></span><i class="fa-solid fa-chevron-right mc-seta"></i></button>

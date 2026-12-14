@@ -353,6 +353,19 @@ function normalizar() {
     // sai=1: modo limpo para começar com outro cliente (ver RECOMEcar-com-outro-cliente.md).
     // Nesse modo o app não volta a mostrar as OS de exemplo, e toda lista de exemplo
     // que ainda existir na memória é descartada.
+    // CORREÇÃO: antes, com sai=1 a lista de OS era ZERADA a cada normalizar(), o que
+    // apagava as OS reais logo depois de salvar (e depois subia a exclusão para o banco).
+    // Agora só descarta quando ainda não existe nenhum membro real na equipe.
+    var temEquipeReal = (usuarios || []).some(function (u) {
+        return u && u.papel !== "dev" &&
+            !(usuarios.length === 4 && usuarios[0].nome === "Líder" && usuarios[1].nome === "André" &&
+              usuarios[2].nome === "Marcos" && usuarios[3].nome === "Carlos");
+    });
+    if (empresa.sai === 1 && temEquipeReal) {
+        // já tem equipe de verdade: o recomeço terminou, sai o modo limpo
+        empresa.sai = 0;
+        try { localStorage.removeItem("mc_limpo"); } catch (e) {}
+    }
     if (empresa.sai === 1) {
         ordens = [];
         eventos = [];
@@ -1564,13 +1577,18 @@ function renderInicio() {
     $("alertaBanner").innerHTML = banner;
     $("alertaBanner").style.display = banner ? "block" : "none";
 
+    // OS que já aparecem nos blocos de cima: a lista de baixo não repete
+    var jaMostradas = {};
+
     // Bloco de destaque: todos veem o que está esperando aceite (técnico dono tem o botão Aceitar)
     var dest = "";
     if (adm) {
         var atr = ordens.filter(atrasada).sort(porId).slice(0, 3);
+        atr.forEach(function (o) { jaMostradas[o.id] = true; });
         if (atr.length) dest = '<h2 class="alerta-titulo" style="margin-bottom:12px"><i class="fa-solid fa-triangle-exclamation"></i> Atrasadas</h2>' + atr.map(htmlOS).join("");
     } else {
         var parAceitar = ordens.filter(function (o) { return o.origem === "designada" && o.status === "aguardando"; }).sort(porId);
+        parAceitar.slice(0, 3).forEach(function (o) { jaMostradas[o.id] = true; });
         if (parAceitar.length) dest = '<h2 style="margin-bottom:12px">🔔 Não iniciadas (aguardando aceite)</h2>' + parAceitar.slice(0, 3).map(htmlOS).join("") +
             '<div class="bloco-topo"><a onclick="filtrarOS(\'aguardando\')">Ver todas</a></div>';
     }
@@ -1578,6 +1596,7 @@ function renderInicio() {
     $("blocoDestaque").style.display = dest ? "block" : "none";
 
     var campo = ordens.filter(function (o) { return o.origem === "campo"; }).sort(porId).slice(0, 3);
+    campo.forEach(function (o) { jaMostradas[o.id] = true; });
     if (campo.length) {
         $("blocoCampo").innerHTML = '<div class="bloco-topo"><h2>📷 Relatórios de campo</h2><a onclick="filtrarOS(\'campo\')">Ver todos</a></div>' + campo.map(htmlOS).join("");
         $("blocoCampo").style.display = "block";
@@ -1588,6 +1607,7 @@ function renderInicio() {
 
     // O que a equipe está executando agora (todos veem; só o dono pode editar)
     var eq = ordens.filter(function (o) { return o.status === "andamento" && o.tecId !== sessao; }).sort(porId).slice(0, 3);
+    eq.forEach(function (o) { jaMostradas[o.id] = true; });
     if (eq.length) {
         $("blocoEquipe").innerHTML = '<div class="bloco-topo"><h2>🔧 Em andamento na equipe</h2><a onclick="filtrarOS(\'andamento\')">Ver todas</a></div>' + eq.map(htmlOS).join("");
         $("blocoEquipe").style.display = "block";
@@ -1596,9 +1616,12 @@ function renderInicio() {
         $("blocoEquipe").style.display = "none";
     }
 
-    $("tituloRecentes").textContent = adm ? "Últimas ordens" : "Últimas ordens (minhas)";
-    $("listaRecentes").innerHTML = listaHTML(base.slice().sort(porId).slice(0, 5),
-        adm ? "Nenhuma OS ainda. Toque no + para criar." : "Você ainda não tem OS. Toque no + para registrar um serviço.");
+    var recentes = base.filter(function (o) { return !jaMostradas[o.id]; }).sort(porId).slice(0, 5);
+    $("tituloRecentes").textContent = adm ? "Outras ordens recentes" : "Minhas outras ordens";
+    var vazio = base.length
+        ? "Todas as ordens recentes já aparecem acima."
+        : (adm ? "Nenhuma OS ainda. Toque no + para criar." : "Você ainda não tem OS. Toque no + para registrar um serviço.");
+    $("listaRecentes").innerHTML = listaHTML(recentes, vazio);
 }
 
 /* ----- Ordens ----- */
@@ -2700,13 +2723,14 @@ function setPrior(p) {
 
 function rotulosForm() {
     var adm = ehAdmin() || modoDesig, ed = $("fId").value;
-    $("lblData").textContent = adm ? "Data prevista" : "Data do serviço";
     var oEd = ed ? buscar(ed) : null;
+    var campoEd = !!oEd && oEd.origem === "campo" && adm;   // líder editando relatório de campo
+    $("lblData").textContent = campoEd ? "Data do serviço" : (adm ? "Data prevista" : "Data do serviço");
     var relDes = !!oEd && !adm && oEd.origem === "designada";
     // Técnico abrindo OS para si: descrição é o problema (serviço realizado entra ao
     // finalizar). Designando para outro técnico, segue o texto do líder.
     var abrindo = !adm && !ed;
-    $("lblDesc").textContent = adm ? "Descrição do serviço a executar"
+    $("lblDesc").textContent = campoEd ? "Serviço realizado" : adm ? "Descrição do serviço a executar"
         : (relDes ? "Relatório do serviço (opcional)" : (abrindo ? "Descrição do problema (opcional)" : "Serviço realizado *"));
     $("fDesc").placeholder = adm ? "Descreva o defeito e o que deve ser feito..."
         : (relDes ? "O que foi feito, peças trocadas..." : (abrindo ? "O que está acontecendo, o que precisa ser feito..." : "Descreva o que foi feito em campo..."));
@@ -2749,7 +2773,7 @@ function novaOS(d) {
 }
 
 function podeEditar(o) {
-    if (ehAdmin()) return o.origem === "designada";
+    if (ehAdmin()) return true;   // líder/DEV edita qualquer OS, mesmo finalizada (pode trocar o técnico responsável)
     if (o.tecId !== sessao) return false;
     // técnico edita o próprio relatório de campo (em andamento ou finalizado)
     // e também a OS designada que já finalizou
@@ -2868,7 +2892,13 @@ function salvarOS(ev) {
             o.prior = $("fPrior").value;
             if (novoTec !== o.tecId) {
                 o.tecId = novoTec;
-                if (o.status !== "final") { o.status = "aguardando"; o.aceitaEm = ""; }
+                // OS finalizada (ou relatório de campo) só troca o responsável: o status não muda
+                if (o.origem === "designada" && o.status !== "final") { o.status = "aguardando"; o.aceitaEm = ""; }
+                if (novoTec !== sessao) {
+                    avisos.push({ id: Date.now() + "_t" + novoTec, para: novoTec, osId: o.id, em: Date.now(),
+                                  t: o.status === "final" ? "Você agora é o responsável por uma OS" : "Nova OS para você",
+                                  s: num(o.id) + " · " + o.titulo });
+                }
             }
         } else {
             o.fotos = { antes: formFotos.antes.slice(), depois: formFotos.depois.slice() };
@@ -3009,12 +3039,6 @@ function abrirOS(id) {
     if (mostrarFotos) {
         h += '<h4>📷 Antes do serviço (' + o.fotos.antes.length + ')</h4>' + grupoFotos(o.id, "antes", o.fotos.antes, podeFoto) +
              '<h4>📷 Depois do serviço (' + o.fotos.depois.length + ')</h4>' + grupoFotos(o.id, "depois", o.fotos.depois, podeFoto);
-        // toque na foto para ver, e aqui a explicação de como ela entra no PDF
-        if ((o.fotos.antes.length + o.fotos.depois.length) && podeCompartilharOS(o)) {
-            h += '<p class="dica" style="margin:0 0 10px"><i class="fa-solid fa-circle-info"></i> ' +
-                 'As fotos entram no PDF do botão <b>Compartilhar PDF</b> (mais abaixo). ' +
-                 '<b>Toque na foto</b> e use "Baixar"/"Salvar imagem" para mandar como imagem solta.</p>';
-        }
     }
 
     if (mostrarFotos) {
@@ -3044,15 +3068,23 @@ function abrirOS(id) {
         h += '<h4>✍️ Assinatura do técnico</h4><img class="sig-img" alt="Assinatura" src="' + o.assinatura + '">';
     }
 
-    h += elogioHTML(o, adm);
+    h += elogioHTML(o, adm, true);
 
     if (adm) {
-        if (o.origem === "designada") {
+        var bElogio = elogioBotaoOS(o);
+        if (bElogio) {
+            // Elogiar, Editar e Excluir lado a lado
+            h += '<div class="sheet-acoes tres">' + bElogio +
+                 '<button class="btn-sec" onclick="editarOS(' + o.id + ')"><i class="fa-solid fa-pen"></i> Editar</button>' +
+                 '<button class="btn-perigo" onclick="excluirOS(' + o.id + ')"><i class="fa-solid fa-trash"></i> Excluir</button></div>';
+        } else if (o.origem === "designada") {
             h += '<div class="sheet-acoes">' +
                  '<button class="btn-sec" onclick="editarOS(' + o.id + ')"><i class="fa-solid fa-pen"></i> Editar</button>' +
                  '<button class="btn-perigo" onclick="excluirOS(' + o.id + ')"><i class="fa-solid fa-trash"></i> Excluir</button></div>';
         } else {
-            h += '<div class="sheet-acoes um"><button class="btn-perigo" onclick="excluirOS(' + o.id + ')"><i class="fa-solid fa-trash"></i> Excluir relatório</button></div>';
+            h += '<div class="sheet-acoes">' +
+                 '<button class="btn-sec" onclick="editarOS(' + o.id + ')"><i class="fa-solid fa-pen"></i> Editar</button>' +
+                 '<button class="btn-perigo" onclick="excluirOS(' + o.id + ')"><i class="fa-solid fa-trash"></i> Excluir relatório</button></div>';
         }
     } else if (o.origem === "designada") {
         if (souEu && o.status === "aguardando") {
@@ -3320,10 +3352,11 @@ function pdfDesenhar(img) {
     }
 }
 
-function pdfImagemDe(url) {
+function pdfImagemDe(url, cors) {
     return new Promise(function (resolve) {
         var img = new Image();
-        var t = setTimeout(function () { resolve(null); }, 8000);
+        if (cors) img.crossOrigin = "anonymous";   // sem isso o canvas fica "sujo" e a foto sai em branco
+        var t = setTimeout(function () { resolve(null); }, 12000);
         img.onload = function () { clearTimeout(t); resolve(pdfDesenhar(img)); };
         img.onerror = function () { clearTimeout(t); resolve(null); };
         img.src = url;
@@ -3332,7 +3365,7 @@ function pdfImagemDe(url) {
 
 function pdfFotoBase64(link) {
     if (!window.fetch) return Promise.resolve(null);
-    return fetch(link, { cache: "no-store" }).then(function (r) {
+    return fetch(link, { mode: "cors", cache: "no-store" }).then(function (r) {
         if (!r || !r.ok) return null;
         return r.blob();
     }).then(function (b) {
@@ -3344,7 +3377,9 @@ function pdfFotoBase64(link) {
             fr.readAsDataURL(b);
         });
     }).then(function (d) {
-        if (typeof d !== "string" || d.indexOf("data:image") !== 0) return null;
+        if (typeof d !== "string" || d.indexOf("data:") !== 0) return null;
+        // o servidor às vezes devolve o tipo como application/octet-stream: força imagem
+        if (d.indexOf("data:image") !== 0) d = "data:image/jpeg;base64," + d.slice(d.indexOf(",") + 1);
         return pdfImagemDe(d);
     }).catch(function () { return null; });
 }
@@ -3356,7 +3391,9 @@ function pdfCarregarImagem(src) {
     if (src.indexOf("data:image") === 0) return pdfImagemDe(src);
     // link do servidor: baixa primeiro (caminho mais confiável no celular)
     return pdfFotoBase64(src).then(function (im) {
-        return im || pdfImagemDe(src);
+        return im || pdfImagemDe(src, true);
+    }).then(function (im) {
+        return im || pdfImagemDe(src + (src.indexOf("?") === -1 ? "?" : "&") + "pdf=" + Date.now(), true);
     });
 }
 
@@ -3975,6 +4012,7 @@ function situacaoMes(ym) {
 }
 
 var rankModo = "semana";
+var rankInfo = false;   // quadro "Como funciona" aberto ou fechado
 var rankMes = "";          // mês escolhido no ranking do mês ("" = mês atual)
 function setRankModo(m) { rankModo = m; renderRanking(); }
 function rankMesAtual() {
@@ -4014,6 +4052,37 @@ function todosOsMeses() {
     return lista;
 }
 
+function toggleRankInfo() {
+    rankInfo = !rankInfo;
+    renderRanking();
+}
+
+/* Quadro com as regras completas do ranking (aberto pelo botão (i)) */
+function rankInfoHTML() {
+    return '<div class="rank-info-box">' +
+        '<b class="rk-sec">Pontos por OS finalizada</b>' +
+        '<p>Cada OS finalizada vale <b>10 pontos</b>. Estes bônus somam:</p>' +
+        '<ul>' +
+        '<li><b>+5</b> entregue no prazo</li>' +
+        '<li><b>+3</b> com fotos de antes e depois</li>' +
+        '<li><b>+2</b> com relatório preenchido (OS do líder)</li>' +
+        '<li><b>+5</b> quando o líder elogia a OS</li>' +
+        '</ul>' +
+        '<p><b>Atraso:</b> perde <b>2 pontos por dia</b> depois do prazo, até 10 pontos por OS. Isso vale mesmo com a OS ainda aberta.</p>' +
+        '<b class="rk-sec">Semana e mês</b>' +
+        '<ul>' +
+        '<li><b>Semana:</b> de segunda a domingo. Toda segunda o ranking recomeça do zero. Quem termina em 1º ganha 1 semana vencida.</li>' +
+        '<li><b>Mês:</b> quem termina em 1º é o campeão do mês.</li>' +
+        '</ul>' +
+        '<b class="rk-sec">Empate</b>' +
+        '<ul>' +
+        '<li>Quem tem mais OS finalizadas fica na frente.</li>' +
+        '<li>Se continuar empatado, a ordem é alfabética.</li>' +
+        '<li>No título da semana, quem empata em pontos e em OS divide o título.</li>' +
+        '</ul>' +
+        '</div>';
+}
+
 function renderRanking() {
     var box = $("rankCard");
     if (!box) return;
@@ -4025,11 +4094,15 @@ function renderRanking() {
     box.style.display = "";
     var medalhas = ["🥇", "🥈", "🥉"];
     var com = r.filter(function (x) { return x.pts > 0; });
-    var h = '<div class="form-titulo"><i class="fa-solid fa-trophy"></i> ' +
+    var h = '<div class="form-titulo rk-cab"><i class="fa-solid fa-trophy"></i> ' +
         (sem ? 'Ranking da semana <small class="conq-cont">' + fmtData(ini).slice(0, 5) + ' a ' + fmtData(addDias(ini, 6)).slice(0, 5) + '</small>'
-             : 'Ranking de ' + nomeMes(mesSel) + (mesSel !== mesAtual() ? ' de ' + mesSel.slice(0, 4) : '')) + '</div>' +
+             : 'Ranking de ' + nomeMes(mesSel) + (mesSel !== mesAtual() ? ' de ' + mesSel.slice(0, 4) : '')) +
+        '<button type="button" class="rk-info-btn' + (rankInfo ? " on" : "") + '" onclick="toggleRankInfo()" aria-label="Como funciona o ranking" aria-expanded="' + (rankInfo ? "true" : "false") + '"><i class="fa-solid fa-circle-info"></i></button>' +
+        '</div>' +
         '<div class="rank-abas"><button type="button" class="' + (sem ? "on" : "") + '" onclick="setRankModo(\'semana\')">Semana</button>' +
         '<button type="button" class="' + (sem ? "" : "on") + '" onclick="setRankModo(\'mes\')">Mês</button></div>';
+
+    if (rankInfo) h += rankInfoHTML();
 
     if (!sem) {
         var ehAtual = mesSel === mesAtual();
@@ -4081,7 +4154,6 @@ function renderRanking() {
         var antIni = addDias(ini, -7), venc = vencedoresSemana(antIni);
         if (venc.length) h += '<p class="dica" style="margin:12px 0 0">👑 Campeão da semana passada: <b>' +
             venc.map(function (x) { return esc(x.u.nome); }).join(", ") + '</b> (' + venc[0].pts + ' pts)</p>';
-        h += '<p class="dica" style="margin:8px 0 0">O ranking recomeça toda segunda-feira. Quem termina a semana em 1º lugar ganha <b>1 ponto de semana vencida</b>, que conta para as conquistas lendárias.</p>';
         var eu = user();
         if (eu && eu.papel === "tecnico") {
             var ns = statsTec(eu.id).semanas;
@@ -4093,8 +4165,14 @@ function renderRanking() {
     } else {
         h += '<p class="dica" style="margin:12px 0 0">Você está vendo um mês já fechado. Use as setas ou a lista para ver outros meses.</p>';
     }
-    h += '<p class="dica" style="margin:8px 0 0">Pontos: 10 por OS finalizada · +5 no prazo · +3 fotos de antes e depois · +2 relatório · +5 elogio do líder. <b>Atraso tira 2 pontos por dia</b> (até 10 por OS), mesmo com a OS ainda aberta. Toque em alguém para ver as conquistas.</p>';
+    // Só redesenha se algo mudou. A sincronização roda a cada minuto e refazia o
+    // cartão inteiro, então as animações de entrada voltavam a tocar toda vez.
+    if (box._html === h) return;
+    var jaDesenhou = box._html != null;
+    box._html = h;
     box.innerHTML = h;
+    // Depois da primeira vez, redesenhos não repetem a animação de entrada
+    if (jaDesenhou) box.classList.add("rk-sem-anim");
 }
 
 /* ----- Conquistas ----- */
@@ -4615,7 +4693,7 @@ function mostrarConquista() {
 /* ----- Elogio do líder ----- */
 var ELOGIOS = ["Ótimo trabalho! 👏", "Muito caprichoso 🔧", "Resolveu rápido ⚡", "Excelente documentação 📸", "Valeu pela ajuda 🤝"];
 
-function elogioHTML(o, adm) {
+function elogioHTML(o, adm, semBotao) {
     if (o.status !== "final") return "";
     var t = userPorId(o.tecId);
     if (!t || t.papel !== "tecnico") return "";
@@ -4624,7 +4702,15 @@ function elogioHTML(o, adm) {
             '<div class="elogio-tx"><small>Elogio de ' + esc(nomeDe(o.elogio.de)) + '</small><b>' + esc(o.elogio.msg) + '</b></div>' +
             (adm ? '<button class="elogio-ed" onclick="abrirElogio(' + o.id + ')" aria-label="Alterar elogio"><i class="fa-solid fa-pen"></i></button>' : "") + '</div>';
     }
-    return adm ? '<button class="btn-sec cheio elogiar" onclick="abrirElogio(' + o.id + ')"><i class="fa-solid fa-star"></i> Elogiar ' + esc(t.nome) + '</button>' : "";
+    return (adm && !semBotao) ? '<button class="btn-sec cheio elogiar" onclick="abrirElogio(' + o.id + ')"><i class="fa-solid fa-star"></i> Elogiar ' + esc(t.nome) + '</button>' : "";
+}
+
+/* Botão Elogiar para a linha de ações da OS (mesma linha de Editar e Excluir) */
+function elogioBotaoOS(o) {
+    if (o.status !== "final" || o.elogio) return "";
+    var t = userPorId(o.tecId);
+    if (!t || t.papel !== "tecnico") return "";
+    return '<button class="btn-sec elogiar" onclick="abrirElogio(' + o.id + ')"><i class="fa-solid fa-star"></i> Elogiar</button>';
 }
 
 function abrirElogio(id) {
@@ -7230,7 +7316,12 @@ function relDetalhes(lista) {
     var h = '<h3 class="rel-sub">Detalhamento</h3>';
     lista.forEach(function (o) {
         var fotos = function (arr) {
-            return arr.length ? '<div class="rel-fotos">' + arr.map(function (f) { return '<img src="' + f + '" alt="">'; }).join("") + '</div>' : "";
+            // vídeo não é imagem (virava um <img> quebrado); foto que falhar mostra aviso em vez de sumir
+            return arr.length ? '<div class="rel-fotos">' + arr.map(function (f) {
+                if (typeof f !== "string" || !f) return "";
+                if (ehVideo(f)) return '<span class="rel-foto-erro"><i class="fa-solid fa-video"></i> vídeo (não vai no relatório)</span>';
+                return '<img src="' + esc(f) + '" alt="" loading="eager" onerror="this.outerHTML=\'<span class=&quot;rel-foto-erro&quot;>foto não carregou</span>\'">';
+            }).join("") + '</div>' : "";
         };
         h += '<div class="rel-os"><div class="rel-os-cab"><b>OS ' + num(o.id) + ' · ' + esc(o.titulo) + '</b><span>' +
             (atrasada(o) ? "Atrasada" : STAT[o.status].t) + '</span></div>' +
@@ -7251,8 +7342,23 @@ function fecharRelatorio() { $("relTela").classList.remove("on"); }
 function imprimirRelatorio() {
     var antes = document.title;
     document.title = "Relatorio-" + (relUlt ? relUlt.tipo : "os") + "-" + hoje();
-    window.print();
-    setTimeout(function () { document.title = antes; }, 800);
+    // As fotos precisam estar carregadas e decodificadas ANTES de abrir a impressão:
+    // senão saem em branco (ou nem saem) na folha, principalmente fotos grandes ou
+    // links do servidor. Espera no máximo 8 s.
+    var imgs = Array.prototype.slice.call(document.querySelectorAll("#relFolha img"));
+    var espera = imgs.map(function (im) {
+        if (im.complete && im.naturalWidth > 0) return im.decode ? im.decode().catch(function () {}) : Promise.resolve();
+        return new Promise(function (res) {
+            im.addEventListener("load", function () { res(); });
+            im.addEventListener("error", function () { res(); });
+        });
+    });
+    if (imgs.length) toast("Preparando as fotos para imprimir...");
+    var limite = new Promise(function (res) { setTimeout(res, 8000); });
+    Promise.race([Promise.all(espera), limite]).then(function () {
+        window.print();
+        setTimeout(function () { document.title = antes; }, 800);
+    });
 }
 
 /* ----- Relatórios de estoque ----- */
@@ -7463,6 +7569,22 @@ function comBiblioteca(cb) {
 comBiblioteca(function () {
 abrirDB().then(function () {
     return sbCarregar();
+}).then(function (r) {
+    // Ao abrir o app só vinha o que estava no servidor: uma OS salva neste aparelho que
+    // não chegou ao banco era descartada na hora (e o salvar() do início gravava a lista
+    // sem ela). Agora as OS que só existem aqui são mantidas e sobem de novo.
+    return kvGet("ordens").then(function (loc) {
+        try {
+            if (r && Array.isArray(r[0]) && Array.isArray(loc)) {
+                var tem = {};
+                r[0].forEach(function (o) { if (o && o.id != null) tem[String(o.id)] = 1; });
+                loc.forEach(function (o) {
+                    if (o && typeof o === "object" && o.id != null && !tem[String(o.id)] && o.criadaPor != null) r[0].push(o);
+                });
+            }
+        } catch (e) {}
+        return r;
+    });
 }).then(function (r) {
     iniciarApp(r);
 }).catch(function (e) {

@@ -12,7 +12,7 @@
 var SB_URL = "https://llmwmqmkqhwjvilkpseq.supabase.co";
 var SB_KEY = "sb_publishable_7wXP-xiLJJ2H12qD6YN0WQ_keb0PneE";
 var SB_BUCKET = "fotos";
-var SB_VERSAO = 7;   // sobe quando este arquivo mudar (aparece em Dados e backup)
+var SB_VERSAO = 9;   // sobe quando este arquivo mudar (aparece em Dados e backup)
 
 /* ==========================================
    BANCO ESCOLHIDO NO APP (Perfil > Dados > Trocar o banco de dados)
@@ -271,11 +271,29 @@ function sbConfigAtual() {
     return { setores: setores, empresa: empresa };
 }
 
+/* Assinatura de um registro para comparar com o retrato do servidor.
+   normalizar() acrescenta campos padrão (fotos, itens, setor, funcao, tel, foto).
+   Sem aplicar esses mesmos padrões aqui, uma OS antiga parecia "editada" só por
+   causa deles, e uma OS já apagada em outro aparelho voltava ao banco. */
+function sbAssinatura(x) {
+    if (!x || typeof x !== "object") return JSON.stringify(x);
+    var c = Object.assign({}, x);
+    if (!c.fotos) c.fotos = { antes: [], depois: [] };
+    if (!c.itens) c.itens = [];
+    if (!c.setor) c.setor = "Outro";
+    if (c.papel !== undefined) {                       // usuário
+        if (!c.funcao) c.funcao = c.papel === "admin" ? "Líder de Manutenção" : (c.papel === "compras" ? "Compras" : "Técnico de Manutenção");
+        if (c.tel == null) c.tel = "";
+        if (c.foto == null) c.foto = "";
+    }
+    return JSON.stringify(c);
+}
+
 function sbMapa(arr) {
     var m = {};
     (arr || []).forEach(function (x) {
         if (!x || x.id == null) return;      // registro sem id não pode quebrar o mapa
-        m[String(x.id)] = JSON.stringify(x);
+        m[String(x.id)] = sbAssinatura(x);
     });
     return m;
 }
@@ -614,14 +632,32 @@ async function sbEnviarTabelas() {
                 var lote = subir.slice(i, i + 5).map(function (x) {
                     return { id: String(x.id), data: x, updated_at: new Date().toISOString() };
                 });
-                var r = await sbChamar(function () { return sb.from(t).upsert(lote); });
+                var r = await sbChamar(function () { return sb.from(t).upsert(lote).select("id"); });
                 if (r.error) throw r.error;
+                // O banco só vale como "salvo" se devolveu as linhas gravadas. Sem isso, uma
+                // regra de permissão (RLS) podia aceitar em silêncio, a OS era marcada como
+                // enviada e na leitura seguinte sumia daqui como se outro aparelho a apagasse.
+                if (!Array.isArray(r.data) || r.data.length < lote.length) {
+                    var errG = new Error("O banco não confirmou a gravação da tabela " + t + " (confira as permissões/RLS: rode o supabase.sql)");
+                    errG.code = "SB_SEM_CONFIRMACAO";
+                    throw errG;
+                }
                 // marca o que já subiu: se falhar depois, não reenvia tudo de novo
-                lote.forEach(function (x) { sbSnap[t][x.id] = JSON.stringify(x.data); });
+                lote.forEach(function (x) { sbSnap[t][x.id] = sbAssinatura(x.data); });
             }
             if (apagar.length) {
-                var d = await sbChamar(function () { return sb.from(t).delete().in("id", apagar); });
+                var d = await sbChamar(function () { return sb.from(t).delete().in("id", apagar).select("id"); });
                 if (d.error) throw d.error;
+                // Sem a política de DELETE no Supabase (RLS), o banco responde "ok" mas não
+                // apaga nada: a OS voltava na leitura seguinte. Confere se sumiu de verdade.
+                if (!Array.isArray(d.data) || d.data.length < apagar.length) {
+                    var resto = await sbChamar(function () { return sb.from(t).select("id").in("id", apagar); });
+                    if (!resto.error && Array.isArray(resto.data) && resto.data.length) {
+                        var errD = new Error("O banco não permitiu excluir (falta a permissão de DELETE na tabela " + t + "): rode o supabase.sql");
+                        errD.code = "SB_SEM_DELETE";
+                        throw errD;
+                    }
+                }
             }
             sbSnap[t] = atual;
         } catch (e) {
@@ -713,7 +749,9 @@ function sbMesclar(srvLista, locLista, antes) {
     // Banco vazio mas com OS neste aparelho: nada foi enviado ainda (servidor novo ou
     // envio que falhou). Antes a comparação achava que já estava tudo igual e a OS
     // ficava só no celular. Aqui, tudo o que existe aqui conta como pendente.
-    if (!srv.length && loc.length) {
+    // Só vale quando o servidor nunca teve nada deste aparelho (retrato vazio).
+    // Se o retrato tinha OS e o servidor agora está vazio, elas foram apagadas.
+    if (!srv.length && loc.length && !Object.keys(antes).length) {
         antes = {};
         pendente = true;
     }
@@ -722,7 +760,7 @@ function sbMesclar(srvLista, locLista, antes) {
         if (!s || s.id == null) return;
         var id = String(s.id), l = locMap[id], a = antes[id];
         if (a !== undefined && l === undefined) { pendente = true; return; }   // apagada aqui
-        if (l !== undefined && a !== undefined && JSON.stringify(l) !== a) {   // editada aqui
+        if (l !== undefined && a !== undefined && sbAssinatura(l) !== a) {   // editada aqui
             out.push(l); pendente = true; return;
         }
         out.push(s);
@@ -731,8 +769,9 @@ function sbMesclar(srvLista, locLista, antes) {
         if (!l || l.id == null) return;
         var id = String(l.id);
         if (srvMap[id]) return;
-        var a = antes[id];
-        if (a === undefined || JSON.stringify(l) !== a) {                      // criada aqui
+        // Só é "criada aqui" se nunca esteve no servidor. Se já estava no retrato e
+        // sumiu do servidor, foi apagada em outro aparelho: não pode ressuscitar.
+        if (antes[id] === undefined) {                                          // criada aqui
             out.push(l); pendente = true;
         }
     });
@@ -747,7 +786,7 @@ function sbPendentes() {
     ordens.forEach(function (o) {
         if (!o || o.id == null) return;
         var antes = (sbSnap.ordens && sbSnap.ordens[String(o.id)]) || "";
-        if (!antes || JSON.stringify(o) !== antes) n++;
+        if (!antes || sbAssinatura(o) !== antes) n++;
     });
     return n;
 }
